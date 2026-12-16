@@ -25,7 +25,7 @@ publish=${2:-}
 here=$(cd "$(dirname "$0")/.." && pwd)
 client=$(cd "${HAILSTONE_CLIENT:?set HAILSTONE_CLIENT to a hailstone-client checkout}" && pwd)
 sign=${HAILSTONE_SIGN:-$client/build/hailstone_sign}
-key=${ADDON_KEY:?set ADDON_KEY to the add-on key's secret half}
+key=${ADDON_KEY:?set ADDON_KEY to the secret half of the add-on key}
 out=$here/release/v$version
 tag=v$version
 
