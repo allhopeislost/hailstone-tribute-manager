@@ -1,7 +1,7 @@
 hailstone-addon 1
 name tributemanager
 kind script
-version 0.1.0
+version 0.2.0
 author allhopeislost
 description Turns personal tribute on and off by zone and by fight.
 caps read,commands,actions,ui
