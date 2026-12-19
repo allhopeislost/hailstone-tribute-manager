@@ -6,12 +6,16 @@ only for named fights in a group zone, or stop paying for it in the Guild Lobby.
 Open [the interactive preview](preview/index.html) in a browser to try the controls with sample data.
 Changes there last until you refresh the page or choose **Reset sample**.
 
-## Try this build in Hailstone
+## Install
 
-1. Copy the `tributemanager` folder into Hailstone's `scripts/lua/` folder. The entry point should be
-   `scripts/lua/tributemanager/init.lua`. Use one copy of the add-on at a time.
-2. In game, type `/lua run tributemanager`.
-3. Type **`/tribman`** to open **Zone rules**. Typing it again brings the manager back to that page.
+1. On Hailstone's login screen, open **Add-ons**.
+2. Paste `https://github.com/allhopeislost/hailstone-tribute-manager` and press **Look**, then **Install**.
+3. In game, type `/lua run tributemanager`.
+4. Type **`/tribman`** to open **Zone rules**. Typing it again brings the manager back to that page.
+
+To try a development build before release, replace steps 1 and 2 with a manual install. Copy the
+`tributemanager` folder into Hailstone's `scripts/lua/` folder so the entry point is
+`scripts/lua/tributemanager/init.lua`. Use one copy of the add-on at a time.
 
 To start the script on login, open **Lua Scripts** in the EQ menu and turn on **Autorun** for
 tributemanager. Each character keeps their own rules and last window visibility.
