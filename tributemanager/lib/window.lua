@@ -428,8 +428,26 @@ local function benefits_page(view)
   I.TextDisabled('Zone rules control personal tribute only.')
 end
 
+-- Mini and Tribute window sit on the tab bar's row, against its right edge, flat like the tabs. The bar holds two
+-- short tabs, so they never reach the buttons. The cursor goes back to the row's start for the bar itself.
+local function tab_row_buttons(actions)
+  local x, y = I.GetCursorPos()
+  local mini_w, benefit_w = button_width(LABEL.mini.shown), button_width(LABEL.benefit_window.shown)
+  align_right(mini_w + m.spacing_x + benefit_w)
+  I.PushStyleColor(ImGuiCol.Button, P.clear)
+  I.PushStyleColor(ImGuiCol.Border, P.clear)
+  if button(LABEL.mini.id, mini_w, P.accent) then actions[#actions + 1] = { kind = 'mini' } end
+  tip('Show a small, click-through tribute display')
+  I.SameLine()
+  if button(LABEL.benefit_window.id, benefit_w) then actions[#actions + 1] = { kind = 'benefit_window' } end
+  tip("Open the game's Tribute Benefits window")
+  I.PopStyleColor(2)
+  I.SetCursorPos(x, y)
+end
+
 local function main_pane(view, actions)
   filtered(view)
+  tab_row_buttons(actions)
   if not I.BeginTabBar('##pages') then return end
   local flags = select_rules and I.TabItemFlags.SetSelected or 0
   select_rules = false
@@ -534,16 +552,6 @@ local function sidebar(view, actions)
   default_mode(view, actions)
 end
 
-local function top_row(actions)
-  local mini_w, benefit_w = button_width(LABEL.mini.shown), button_width(LABEL.benefit_window.shown)
-  align_right(mini_w + m.spacing_x + benefit_w)
-  if button(LABEL.mini.id, mini_w, P.accent) then actions[#actions + 1] = { kind = 'mini' } end
-  tip('Show a small, click-through tribute display')
-  I.SameLine()
-  if button(LABEL.benefit_window.id, benefit_w) then actions[#actions + 1] = { kind = 'benefit_window' } end
-  tip("Open the game's Tribute Benefits window")
-end
-
 local function status_text(view)
   if view.unsaved then
     colored(P.red, LABEL.warning .. '  Could not save changes. See chat for details.')
@@ -573,7 +581,6 @@ end
 -- Returns true when Done was pressed.
 local function body(view, actions)
   filtered(view)
-  top_row(actions)
   local avail_w, avail_h = I.GetContentRegionAvail()
   local sidebar_w = px(SIZE.sidebar_w)
   local pane_h = avail_h - m.frame_h - m.spacing_y
