@@ -42,6 +42,9 @@ local run = {
   retry_at = 0,         -- no toggle before this mq.gettime()
   held = false,         -- turned off by hand: no turning on until a zone change or a mode change
   view = nil,           -- what the window shows, made by the loop
+  rows = nil,           -- rebuilt only on a rule, name or current zone change
+  unsaved = false,
+  refresh = false,
   actions = {},         -- what the window's clicks asked for, for the loop
 }
 
@@ -140,6 +143,7 @@ local files = {
 
 local function save()
   local ok, err = settings_file.save(files, run.path, run.values)
+  run.unsaved = not ok
   if not ok then say('\arcould not save ' .. tostring(run.path) .. ': ' .. err .. '\ax') end
   return ok
 end
@@ -147,6 +151,7 @@ end
 local function load_settings()
   local values, err = settings_file.load(files, run.path)
   run.values = values
+  run.rows, run.unsaved = nil, false
   if err then say('\ay' .. run.path .. ': ' .. err .. '; the rest is used\ax') end
 end
 
@@ -156,6 +161,8 @@ local function ensure_settings()
   local character = read(function() return mq.TLO.Me.Name() end)
   local key = tostring(server) .. '_' .. tostring(character)
   if key == run.key then return end
+  run.actions, run.view = {}, nil
+  window.reset()
   run.key = key
   run.path = mq.configDir .. '/' .. settings_file.file_name(server, character)
   load_settings()
@@ -192,6 +199,7 @@ local function list()
 end
 
 local function help()
+  say(COMMAND .. '  open Tribute Manager')
   say('modes: ' .. table.concat(logic.MODES, ', '))
   say(COMMAND .. ' <mode>  the default mode, for zones without their own')
   say(COMMAND .. ' zone <mode> [zone]  this zone\'s (or that zone\'s) mode')
@@ -206,6 +214,14 @@ local function toggle(want, now)
   mq.cmd(TOGGLE)
 end
 
+-- Zone.Name is only available for the current zone. Keep the server's spelling
+-- with this character's rule on the next settings save.
+local function remember_name(zone, name)
+  if zone and run.values.zones[zone] and name and name ~= '' and run.values.zoneNames[zone] ~= name then
+    run.values.zoneNames[zone], run.rows = name, nil
+  end
+end
+
 -- One look at the game: track tribute's state and period, then act on the mode.
 local function tick()
   if not in_world() then
@@ -216,8 +232,10 @@ local function tick()
   ensure_settings()
   local now = mq.gettime()
   local zone = zone_name()
-  if zone and zone ~= run.zone then
+  if zone and zone ~= '' and zone ~= run.zone then
     run.zone = zone
+    run.rows = nil
+    remember_name(logic.zone_key(zone), read(function() return mq.TLO.Zone.Name() end))
     run.held = false
     say(mode_line(zone))
   end
@@ -265,21 +283,30 @@ local function tick()
 end
 
 local function set_default(mode)
+  if run.values.defaultMode ~= mode and not run.values.zones[logic.zone_key(run.zone)] then run.held = false end
   run.values.defaultMode = mode
-  run.held = false
   if save() then say('default mode: \at' .. mode .. '\ax') end
 end
 
 -- The zone's own mode, or nil to use the default again.
 local function set_zone_mode(zone, mode)
+  if zone == logic.zone_key(run.zone) and run.values.zones[zone] ~= mode then run.held = false end
   run.values.zones[zone] = mode
-  run.held = false
+  run.rows = nil
+  if not mode then
+    run.values.zoneNames[zone] = nil
+  elseif zone == logic.zone_key(zone_name()) then
+    remember_name(zone, read(function() return mq.TLO.Zone.Name() end))
+  end
   if not save() then return end
   if mode then say(zone .. ': \at' .. mode .. '\ax') else say(zone .. ' uses the default again') end
 end
 
-local function set_window(shown)
+local function set_window(shown, mini)
+  if mini == nil then mini = run.values.mini end
+  if run.values.showWindow == shown and run.values.mini == mini then return end
   run.values.showWindow = shown
+  run.values.mini = mini
   save()
 end
 
@@ -318,8 +345,12 @@ local function command(...)
     return
   end
   ensure_settings()
-  local first = words[1] and words[1]:lower() or 'show'
-  if first == 'show' then
+  run.refresh = true
+  local first = words[1] and words[1]:lower()
+  if not first or first == '' then
+    window.reset()
+    set_window(true, false)
+  elseif first == 'show' then
     show()
   elseif first == 'list' then
     list()
@@ -330,6 +361,7 @@ local function command(...)
   elseif first == 'zone' then
     set_zone(words)
   elseif first == 'ui' then
+    if not run.values.showWindow then window.reset() end
     set_window(not run.values.showWindow)
   elseif logic.normalize_mode(first) then
     set_default(logic.normalize_mode(first))
@@ -354,40 +386,61 @@ local function open_benefit_window()
   read(function() return mq.TLO.Window(BENEFIT_WINDOW).DoOpen() end)
 end
 
+local function zone_rows()
+  if run.rows then return run.rows end
+  local rows = {}
+  for zone, mode in pairs(run.values.zones) do
+    local name = run.values.zoneNames[zone]
+    rows[#rows + 1] = { zone = zone, mode = mode, name = name, sort_name = name and name:lower() or zone }
+  end
+  table.sort(rows, function(a, b)
+    if a.sort_name == b.sort_name then return a.zone < b.zone end
+    return a.sort_name < b.sort_name
+  end)
+  run.rows = rows
+  return rows
+end
+
 -- What the window shows, from what the loop last saw; nil outside the game.
 local function make_view()
   if not in_game() or not run.path then return nil end
   local zone = run.zone
   local mode, source = logic.mode_for(run.values, zone)
   local period_ms = run.values.periodSeconds * MS
-  local zones = {}
-  for name, zone_mode in pairs(run.values.zones) do zones[#zones + 1] = { zone = name, mode = zone_mode } end
-  table.sort(zones, function(a, b) return a.zone < b.zone end)
   local key = logic.zone_key(zone)
-  return {
+  local long = zone == zone_name() and read(function() return mq.TLO.Zone.Name() end) or nil
+  if long == '' then long = nil end
+  remember_name(key, long)
+  local view = {
+    mini = run.values.mini,
     zone = zone,
-    zone_long = read(function() return mq.TLO.Zone.Name() end),
+    zone_long = long,
     active = run.last_active,
-    favour = favour(),
-    cost = active_cost(),
     remaining = remaining_ms(mq.gettime()),
-    -- While off, the client's timer holds the full period the next turn-on pays for.
-    next_period = not run.last_active and client_remaining_ms() or nil,
     period_ms = period_ms,
     mode = mode,
     source = source,
-    zone_mode = key and run.values.zones[key] or nil,
-    default_mode = run.values.defaultMode,
     held = run.held,
-    zones = zones,
-    file = run.path,
-    personal = benefits('ActiveBenefitList', PERSONAL_BENEFITS),
-    guild = benefits('GuildBenefitList', GUILD_BENEFITS),
+    unsaved = run.unsaved,
   }
+  if view.mini then return view end
+  view.favour = favour()
+  view.cost = active_cost()
+  -- While off, the client's timer holds the full period the next turn-on pays for.
+  view.next_period = not run.last_active and client_remaining_ms() or nil
+  view.zone_mode = key and run.values.zones[key] or nil
+  view.default_mode = run.values.defaultMode
+  view.zones = zone_rows()
+  view.file = run.path
+  view.personal = benefits('ActiveBenefitList', PERSONAL_BENEFITS)
+  view.guild = benefits('GuildBenefitList', GUILD_BENEFITS)
+  return view
 end
 
 -- Acts on the window's clicks, in the order they came.
 local function handle_actions()
+  if #run.actions == 0 then return end
+  local owner = run.key
   local queued = run.actions
   run.actions = {}
   -- Closing works outside the game too (the window then only waits); the rest needs the character's settings.
@@ -395,12 +448,17 @@ local function handle_actions()
   for _, action in ipairs(queued) do
     if action.kind == 'close' then closed = true end
   end
-  if closed then run.values.showWindow = false end
-  if not in_game() then return end
+  if not in_game() then
+    if closed then run.values.showWindow = false end
+    return
+  end
   ensure_settings()
+  if owner ~= run.key then return end
   if closed then set_window(false) end
   for _, action in ipairs(queued) do
-    if action.kind == 'zone' then
+    if action.kind == 'mini' or action.kind == 'expand' then
+      set_window(true, action.kind == 'mini')
+    elseif action.kind == 'zone' then
       local zone = logic.zone_key(action.zone)
       local mode = action.mode and logic.normalize_mode(action.mode)
       -- nil mode clears the zone; an unknown one is ignored rather than clearing it.
@@ -420,17 +478,14 @@ local function handle_actions()
 end
 
 local function draw()
-  if not run.values.showWindow then return end
-  local clicks = {}
-  local still_open = window.draw(ImGui, run.view, clicks)
-  if not still_open then clicks[#clicks + 1] = { kind = 'close' } end
-  for _, click in ipairs(clicks) do
-    if #run.actions < MAX_ACTIONS then run.actions[#run.actions + 1] = click end
-  end
+  if not run.values.showWindow or (run.values.mini and not run.view) then return end
+  local still_open = window.draw(ImGui, run.view, run.actions)
+  if not still_open then run.actions[#run.actions + 1] = { kind = 'close' } end
+  for i = #run.actions, MAX_ACTIONS + 1, -1 do run.actions[i] = nil end
 end
 
 local function clicked()
-  return #run.actions > 0
+  return run.refresh or #run.actions > 0
 end
 
 mq.bind(COMMAND, command)
@@ -438,6 +493,7 @@ mq.imgui.init('tributemanager', draw)
 say('running; ' .. COMMAND .. ' help for the commands')
 
 while true do
+  run.refresh = false
   handle_actions()
   tick()
   -- Only an open window needs the view; a closed one costs no reads.

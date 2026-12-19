@@ -165,10 +165,17 @@ end)
 
 -- A stand-in for MQ's ImGui: every call is a no-op unless the test gives it an answer.
 local function fake_imgui(answers)
-  ImGuiCond = { FirstUseEver = 4 }
-  ImGuiCol = { PlotHistogram = 40 }
-  ImGuiTableFlags = { RowBg = 64 }
-  ImGuiTableColumnFlags = { WidthFixed = 16 }
+  ImGuiCond = { FirstUseEver = 4, Always = 1 }
+  ImGuiCol, ImGuiStyleVar = {}, { Alpha = 1 }
+  ImGuiWindowFlags = { NoTitleBar = 1, NoScrollbar = 2, NoScrollWithMouse = 4,
+    NoResize = 8, NoFocusOnAppearing = 16, NoMove = 32, NoSavedSettings = 64, NoInputs = 128 }
+  answers.GetIO = { width = 1280, height = 720, uiScale = 1 }
+  answers.GetWindowPos = answers.GetWindowPos or function() return 0, 0 end
+  answers.GetWindowSize = function() return 940, 620 end
+  answers.GetScrollY = answers.GetScrollY or 0
+  answers.BeginChild = answers.BeginChild ~= false
+  answers.CalcTextSize = function(text) return #text * 7, 14 end
+  answers.InputTextWithHint = answers.InputTextWithHint or function(_, _, text) return text, false end
   local calls = {}
   local imgui = setmetatable({}, {
     __index = function(_, name)
@@ -216,7 +223,7 @@ case('the window shows favour and the active cost', function()
     window.draw(imgui, v, {})
     local out = {}
     for _, c in ipairs(calls) do
-      if c.name == 'Text' or c.name == 'TextDisabled' then out[#out + 1] = tostring(c.args[2] or c.args[1]) end
+      if c.name == 'DrawText' then out[#out + 1] = c.args[7] end
     end
     return table.concat(out, '|')
   end
@@ -225,11 +232,12 @@ case('the window shows favour and the active cost', function()
   check(not on:find('Career', 1, true), 'no career favour row')
   local unknown_cost = view()
   unknown_cost.cost = nil
-  check(texts(unknown_cost):find('Active cost|unknown', 1, true), 'cost unknown while on')
+  check(texts(unknown_cost):find('Cost per period|Unknown', 1, true), 'cost unknown while on')
   local off = texts(view({ active = false, cost = 139, next_period = 600000 }))
-  check(off:find('Active cost|139', 1, true), 'cost while off: ' .. off)
-  check(off:find('10:00 when turned on', 1, true), 'next period while off: ' .. off)
-  check(texts(view({ active = false })):find('Period left|-', 1, true), 'no next period known')
+  check(off:find('Cost per period|139', 1, true), 'cost while off: ' .. off)
+  check(off:find('Next period|10:00', 1, true), 'next period while off: ' .. off)
+  check(texts(view({ active = false })):find('Next period|Unknown', 1, true), 'no next period known')
+  check(texts(view({ unsaved = true })):find('Could not save', 1, true), 'failed save is visible')
 end)
 
 case('the window waits for the game and reports closing', function()
@@ -243,7 +251,7 @@ case('picking a mode in the window queues it', function()
   local imgui = fake_imgui({
     Begin = function() return true, true end,
     BeginCombo = function(id) return id == '##zonemode' end,
-    Selectable = function(choice) return choice == 'auto', choice == 'auto' end,
+    Selectable = function(choice) return choice == 'In combat', choice == 'In combat' end,
   })
   local actions = {}
   check(window.draw(imgui, view(), actions), 'still open')
@@ -257,23 +265,20 @@ case('the default choice clears the zone, the buttons queue their actions', func
   local imgui = fake_imgui({
     Begin = function() return true, true end,
     BeginCombo = function(id) return id == '##zonemode' end,
-    Selectable = function(choice) return choice == '(default)', choice == '(default)' end,
-    CollapsingHeader = true,
-    BeginTable = true,
-    SmallButton = true,
-    Button = function(text) return text == 'Turn off now' end,
+    Selectable = function(choice) return choice == 'Use default', choice == 'Use default' end,
+    Button = function(text) return text == 'Turn off now' or text == '×##remove' end,
   })
   local actions = {}
   window.draw(imgui, view(), actions)
   local kinds = {}
   for _, a in ipairs(actions) do kinds[#kinds + 1] = a.kind .. ':' .. tostring(a.mode) end
-  eq(table.concat(kinds, ','), 'zone:nil,zone:nil,off_now:nil', 'clear, table clear, off now')
+  eq(table.concat(kinds, ','), 'zone:nil,off_now:nil,zone:nil', 'table clear, off now, clear')
 end)
 
 case('the window lists the chosen benefits and opens the game\'s window', function()
   local imgui, calls = fake_imgui({
     Begin = function() return true, true end,
-    Button = function(text) return text == 'Tribute window' end,
+    Button = function(text) return text == 'Tribute window' or text == 'Benefits' end,
   })
   local actions = {}
   window.draw(imgui, view({ guild = { 'Guild Haste (tier 1)' } }), actions)
@@ -284,6 +289,7 @@ case('the window lists the chosen benefits and opens the game\'s window', functi
   eq(table.concat(bullets, '|'), 'Aura of Clarity (tier 2)|Guild Haste (tier 1)', 'personal then guild')
   eq(#actions, 1, 'one click')
   eq(actions[1].kind, 'benefit_window', 'open the benefit window')
+  window.reset()
 end)
 
 case('begin and end stay paired in every state', function()
@@ -292,19 +298,186 @@ case('begin and end stay paired in every state', function()
   no_zone.zone, no_zone.zone_long, no_zone.zone_mode = nil, nil, nil
   for _, v in ipairs({ view(), view({ active = false }), unknown_end, no_zone, view({ zones = {} }),
       view({ personal = {}, guild = { 'Guild Haste (tier 1)' } }) }) do
-    local imgui, calls = fake_imgui({ Begin = function() return true, true end, CollapsingHeader = true,
-      BeginTable = true, BeginCombo = true })
+    local imgui, calls = fake_imgui({ Begin = function() return true, true end, BeginCombo = true })
     window.draw(imgui, v, {})
-    local depth = { Begin = 0, BeginDisabled = 0, BeginCombo = 0, BeginTable = 0, PushStyleColor = 0, PushID = 0 }
-    local closer = { End = 'Begin', EndDisabled = 'BeginDisabled', EndCombo = 'BeginCombo', EndTable = 'BeginTable',
-      PopStyleColor = 'PushStyleColor', PopID = 'PushID' }
+    local depth = { Begin = 0, BeginDisabled = 0, BeginCombo = 0, BeginChild = 0, PushStyleColor = 0, PushID = 0,
+      PushStyleVar = 0, PushClipRect = 0, PushFont = 0 }
+    local closer = { End = 'Begin', EndDisabled = 'BeginDisabled', EndCombo = 'BeginCombo', EndChild = 'BeginChild',
+      PopStyleColor = 'PushStyleColor', PopID = 'PushID', PopStyleVar = 'PushStyleVar',
+      PopFont = 'PushFont', PopClipRect = 'PushClipRect' }
     for _, c in ipairs(calls) do
       if depth[c.name] then depth[c.name] = depth[c.name] + 1 end
-      if closer[c.name] then depth[closer[c.name]] = depth[closer[c.name]] - 1 end
+      if closer[c.name] then depth[closer[c.name]] = depth[closer[c.name]] - (c.args[1] or 1) end
     end
     for name, d in pairs(depth) do eq(d, 0, name .. ' balanced') end
   end
 end)
+
+-- Script a frame through the same MQ calls that the window uses. Only the
+-- second result of Selectable represents a click, even for a selected item.
+local function frame(v, input)
+  local actions, ids, texts = {}, {}, {}
+  local imgui, calls = fake_imgui({
+    Begin = function() return true, true end,
+    GetScrollY = input.scroll,
+    Button = function(id) return id == input.button end,
+    BeginCombo = function(id) return id == input.combo end,
+    Selectable = function(label, selected) return selected, label == input.pick end,
+    InputTextWithHint = function(id, _, value)
+      if input[id] then return input[id], input[id] ~= value end
+      return value, false
+    end,
+  })
+  local open = window.draw(imgui, v, actions)
+  for _, call in ipairs(calls) do
+    if call.name == 'PushID' then ids[#ids + 1] = call.args[1] end
+    if call.name == 'DrawText' then texts[#texts + 1] = call.args[7] end
+  end
+  return actions, table.concat(ids, ','), table.concat(texts, '|'), open
+end
+
+case('rules open first, search combines with mode and reset clears filters', function()
+  window.reset()
+  local v = view({ zones = {
+    { zone = 'guildlobby', name = 'Guild Lobby', mode = 'off' },
+    { zone = 'poknowledge', name = 'Plane of Knowledge', mode = 'named' },
+    { zone = 'sebilis', name = 'Old Sebilis', mode = 'named' },
+  } })
+  local _, ids = frame(v, {})
+  eq(ids, 'poknowledge,guildlobby,sebilis', 'current rule first')
+  _, ids = frame(v, { ['##search'] = 'oLd SE' })
+  eq(ids, 'sebilis', 'full name ignores case')
+  local actions, filtered, texts = frame(v, { combo = '##filter', pick = 'Off at renewal' })
+  eq(filtered, '', 'both conditions apply')
+  check(texts:find('No matching zones', 1, true), 'no matches')
+  eq(#actions, 0, 'filter does not edit')
+  _, ids = frame(v, { ['##search'] = 'GUILDL' })
+  eq(ids, 'guildlobby', 'short name')
+  _, ids = frame(v, { ['##search'] = '[' })
+  eq(ids, '', 'literal pattern characters')
+  _, ids = frame(v, { button = 'Clear' })
+  eq(ids, 'poknowledge,guildlobby,sebilis', 'clear resets both controls')
+  frame(v, { button = 'Zone  ###sort' })
+  _, ids = frame(v, {})
+  eq(ids, 'poknowledge,sebilis,guildlobby', 'reverse sort keeps the pin')
+  frame(v, { button = 'Benefits' })
+  window.reset()
+  _, ids = frame(v, {})
+  eq(ids, 'poknowledge,guildlobby,sebilis', 'reopening returns to all rules')
+end)
+
+case('add a short name and edit a remote rule without touching the current mode', function()
+  window.reset()
+  local v = view()
+  frame(v, { button = '+ Add rule' })
+  eq(#frame(v, { button = 'Add', ['##shortname'] = 'POKNOWLEDGE' }), 0, 'no duplicates')
+  eq(#frame(v, { button = 'Add', ['##shortname'] = 'bad name' }), 0, 'short names only')
+  local a = frame(v, { button = 'Add', ['##shortname'] = '  GuildLobby ', combo = '##newmode', pick = 'Force off' })
+  eq(#a, 1, 'one new rule')
+  eq(a[1].zone, 'guildlobby', 'normalised key')
+  eq(a[1].mode, 'forceoff', 'new mode')
+  eq(#v.zones, 1, 'snapshot unchanged')
+  v.zones = { { zone = 'guildlobby', mode = 'forceoff' } }
+  a = frame(v, { combo = '##rule', pick = 'Always on' })
+  eq(a[1].zone, 'guildlobby', 'remote key')
+  eq(a[1].mode, 'on', 'updated mode')
+  a = frame(v, { button = '×##remove' })
+  eq(a[1].zone, 'guildlobby', 'remove only the remote rule')
+  eq(a[1].mode, nil, 'returns to default')
+  a = frame(v, { combo = '##defaultmode', pick = 'Named only' })
+  eq(a[1].kind, 'default', 'default edit')
+  eq(a[1].mode, 'named', 'default mode')
+  a = frame(v, { button = 'Reload file' })
+  eq(a[1].kind, 'reload', 'file reload')
+  local _, _, _, open = frame(v, { button = 'Done' })
+  check(not open, 'Done closes')
+end)
+
+case('long lists submit only visible rows and the pinned zone', function()
+  window.reset()
+  local v = view()
+  for i = 1, 500 do v.zones[#v.zones + 1] = { zone = 'zone' .. i, mode = 'auto' } end
+  frame(v, {})
+  local _, ids = frame(v, { scroll = 4000 })
+  check(ids:find('poknowledge,zone101,', 1, true) == 1, 'scrolled position')
+  check(not ids:find('zone111', 1, true), 'no offscreen controls')
+end)
+
+case('Mini leaves the status area click-through and keeps only the handle interactive', function()
+  window.reset()
+  local v = view()
+  local queued = frame(v, { button = 'Mini' })
+  eq(#queued, 1, 'one header action')
+  eq(queued[1].kind, 'mini', 'Mini requested')
+  v.mini, v.zones, v.personal, v.guild = true, nil, nil, nil
+  local function draw_mini(mouse, expand)
+    local current, labels, alpha, flags, actions = nil, {}, nil, {}, {}
+    local imgui, calls = fake_imgui({
+      Begin = function(name, _, mask) current = name; flags[name] = mask; return true end,
+      GetWindowPos = function() return current == '##tributemanager-grip' and 246 or 16, 16 end,
+      GetMousePos = function() return mouse, 30 end,
+      InvisibleButton = function(id)
+        eq(current, '##tributemanager-grip', 'only handle receives clicks')
+        return expand and id == '##expand'
+      end,
+    })
+    check(window.draw(imgui, v, actions), 'Mini stays open')
+    local styles, colors, windows = 0, 0, 0
+    for _, call in ipairs(calls) do
+      local name, args = call.name, call.args
+      if name == 'DrawText' then labels[args[7]] = true end
+      if name == 'PushStyleVar' and args[1] == ImGuiStyleVar.Alpha then alpha = args[2] end
+      if name == 'PushStyleVar' then styles = styles + 1 end
+      if name == 'PopStyleVar' then styles = styles - (args[1] or 1) end
+      if name == 'PushStyleColor' then colors = colors + 1 end
+      if name == 'PopStyleColor' then colors = colors - (args[1] or 1) end
+      if name == 'Begin' then windows = windows + 1 end
+      if name == 'End' then windows = windows - 1 end
+    end
+    eq(styles, 0, 'balanced styles')
+    eq(colors, 0, 'balanced colours')
+    eq(windows, 0, 'balanced windows')
+    eq(flags[window.NAME], nil, 'full window hidden')
+    check(flags['##tributemanager-status'] & ImGuiWindowFlags.NoInputs ~= 0, 'clicks pass through')
+    check(flags['##tributemanager-grip'] & ImGuiWindowFlags.NoInputs == 0, 'handle interactive')
+    return labels, alpha, actions
+  end
+  local labels, normal, actions = draw_mini(400)
+  check(labels.On and labels['0:30'] and labels['Named only'] and labels['Plane of Knowledge'], 'active snapshot')
+  eq(#actions, 0, 'no changes')
+  v.active, v.held, v.remaining = false, true, nil
+  local faded
+  labels, faded = draw_mini(100)
+  check(faded < normal and faded <= 0.25, 'fade over the readout')
+  check(labels.Off and labels.Paused and not labels['0:30'], 'hold replaces countdown')
+  v.active, v.held = nil, false
+  labels, normal, actions = draw_mini(260, true)
+  check(labels.Unknown, 'unknown status')
+  eq(#actions, 1, 'one action')
+  eq(actions[1].kind, 'expand', 'expand restores editor')
+end)
+
+case('Mini starts below the Gamepad health bars and respects a moved handle', function()
+  local moved, position
+  local imgui = fake_imgui({
+    FindWindowRect = function(name)
+      if name == 'HUD Player' then return 20, 18, 313, 100 end
+      if moved then return 550, 28, 28, 54 end
+    end,
+    SetNextWindowPos = function(_, y, cond)
+      if cond == ImGuiCond.FirstUseEver then position = y end
+    end,
+    GetMousePos = function() return 0, 0 end,
+    GetWindowPos = function() return 550, 28 end,
+  })
+  window.draw(imgui, view({ mini = true }), {})
+  check(position and position > 118, 'health bars clear')
+  moved, position = true, nil
+  window.draw(imgui, view({ mini = true }), {})
+  eq(position, nil, 'no new initial position')
+end)
+
+dofile(root .. '/tests/commands.lua')(case, check, eq, root)
 
 print(string.format('%d passed, %d failed', passed, failed))
 os.exit(failed == 0 and 0 or 1)

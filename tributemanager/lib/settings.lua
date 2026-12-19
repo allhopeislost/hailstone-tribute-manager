@@ -29,7 +29,9 @@ function settings.defaults()
     offMarginSeconds = DEFAULT_MARGIN_SECONDS,
     retrySeconds = DEFAULT_RETRY_SECONDS,
     showWindow = false,
+    mini = false,
     zones = {},
+    zoneNames = {}, -- display names learned from the server, only for zones with a rule
   }
 end
 
@@ -54,12 +56,15 @@ function settings.clean(raw)
   out.periodSeconds = bounded(raw.periodSeconds, MIN_PERIOD_SECONDS, MAX_PERIOD_SECONDS, DEFAULT_PERIOD_SECONDS)
   out.offMarginSeconds = bounded(raw.offMarginSeconds, MIN_MARGIN_SECONDS, MAX_MARGIN_SECONDS, DEFAULT_MARGIN_SECONDS)
   if type(raw.showWindow) == 'boolean' then out.showWindow = raw.showWindow end
+  out.mini = raw.mini == true
   out.retrySeconds = bounded(raw.retrySeconds, MIN_RETRY_SECONDS, MAX_RETRY_SECONDS, DEFAULT_RETRY_SECONDS)
   if type(raw.zones) == 'table' then
     for zone, mode in pairs(raw.zones) do
       local key, value = logic.zone_key(zone), logic.normalize_mode(mode)
       if key and value then
         out.zones[key] = value
+        local name = type(raw.zoneNames) == 'table' and raw.zoneNames[key]
+        if type(name) == 'string' and name ~= '' then out.zoneNames[key] = name end
       else
         dropped[#dropped + 1] = 'zones.' .. tostring(zone)
       end
