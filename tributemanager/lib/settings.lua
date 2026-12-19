@@ -30,6 +30,7 @@ function settings.defaults()
     retrySeconds = DEFAULT_RETRY_SECONDS,
     showWindow = false,
     zones = {},
+    zoneNames = {}, -- display names learned from the server, only for zones with a rule
   }
 end
 
@@ -60,6 +61,8 @@ function settings.clean(raw)
       local key, value = logic.zone_key(zone), logic.normalize_mode(mode)
       if key and value then
         out.zones[key] = value
+        local name = type(raw.zoneNames) == 'table' and raw.zoneNames[key]
+        if type(name) == 'string' and name ~= '' then out.zoneNames[key] = name end
       else
         dropped[#dropped + 1] = 'zones.' .. tostring(zone)
       end
