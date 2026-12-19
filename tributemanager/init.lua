@@ -481,7 +481,10 @@ local function draw()
   if not run.values.showWindow or (run.values.mini and not run.view) then return end
   local still_open = window.draw(ImGui, run.view, run.actions)
   if not still_open then run.actions[#run.actions + 1] = { kind = 'close' } end
+  if #run.actions <= MAX_ACTIONS then return end
   for i = #run.actions, MAX_ACTIONS + 1, -1 do run.actions[i] = nil end
+  -- A dropped Add rule never makes its row, so the window must not wait to scroll to it.
+  window.forget_reveal()
 end
 
 local function clicked()

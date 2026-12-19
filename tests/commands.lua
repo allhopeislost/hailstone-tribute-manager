@@ -32,8 +32,10 @@ local function start(root)
   function window.draw(_, view, actions)
     host.view = view
     if host.click then actions[#actions + 1] = host.click end
+    for _, click in ipairs(host.clicks or {}) do actions[#actions + 1] = click end
     return not host.close
   end
+  function window.forget_reveal() host.forgotten = (host.forgotten or 0) + 1 end
   local modules = {
     mq = mq, ImGui = {}, ['lib.window'] = window,
     lfs = { attributes = function(path) return host.saved[path] and 'file' end },
@@ -153,6 +155,25 @@ return function(case, check, eq, root)
     host.step()
     host.command('ui')
     eq(#host.step().zones, 0, 'previous character click discarded')
+  end)
+
+  case('clicks past the queue limit are dropped and the window stops waiting to reveal a rule', function()
+    local host = start(root)
+    host.command('ui')
+    local limit = 16
+    host.clicks = {}
+    for i = 1, limit - 1 do host.clicks[i] = { kind = 'zone', zone = 'zone' .. i, mode = 'on' } end
+    host.step()
+    eq(host.forgotten, nil, 'a full queue keeps everything')
+    host.clicks = {}
+    for i = 1, limit do host.clicks[i] = { kind = 'zone', zone = 'early' .. i, mode = 'on' } end
+    host.clicks[limit + 1] = { kind = 'zone', zone = 'late', mode = 'on' }
+    host.step()
+    eq(host.forgotten, 1, 'the dropped add cannot leave a reveal armed')
+    host.clicks = nil
+    local view = host.step()
+    eq(#view.zones, 2 * limit - 1, 'only the queued rules were saved')
+    for _, row in ipairs(view.zones) do check(row.zone ~= 'late', 'dropped rule not saved') end
   end)
 
   case('editing a different zone keeps the manual hold', function()

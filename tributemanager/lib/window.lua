@@ -1,37 +1,90 @@
--- Only presentation state lives here. The loop
--- supplies a snapshot and handles each queued action outside the draw callback.
+-- Only presentation state lives here. The loop supplies a snapshot and handles each queued action outside the
+-- draw callback. Layout is ImGui's own; Hailstone already scales the style and fonts with the UI scale, so only
+-- the named sizes below are multiplied by it.
 local logic = require('lib.logic')
+local icons = require('mq/icons')
+
 local window = { NAME = 'Tribute Manager' }
 
 local function rgb(n)
   return { (n >> 16) / 255, (n >> 8 & 255) / 255, (n & 255) / 255, 1 }
 end
 
--- Match the Modern managers without depending on a particular UI pack.
-local shell, title, side = rgb(0x161c25), rgb(0x232e3d), rgb(0x1a222d)
-local inset, control, border = rgb(0x111822), rgb(0x202a37), rgb(0x334153)
-local edge, line, selected = rgb(0x495b71), rgb(0x273341), rgb(0x233d53)
-local text, muted, accent = rgb(0xebf0f7), rgb(0xa7b6c7), rgb(0x9ad4f5)
-local hover, green, red = rgb(0x2a4054), rgb(0x78dfbd), rgb(0xffafa4)
-local gold, lilac, clear = rgb(0xffd08a), rgb(0xcbb3ff), { 0, 0, 0, 0 }
-local danger, danger_edge = rgb(0x36272f), rgb(0x64434a)
-local colors = {
-  Text = text, TextDisabled = muted, Border = border, WindowBg = shell, ChildBg = clear, PopupBg = side,
-  FrameBg = inset, FrameBgHovered = control, FrameBgActive = control, Button = control, ButtonHovered = hover,
-  ButtonActive = selected, Header = selected, HeaderHovered = hover, HeaderActive = selected, CheckMark = accent,
-  ScrollbarBg = inset, ScrollbarGrab = edge, ScrollbarGrabHovered = muted, ScrollbarGrabActive = accent,
-  ResizeGrip = border, ResizeGripHovered = muted, ResizeGripActive = accent,
+-- Every colour the window uses. Matches the Modern managers without depending on a particular UI pack.
+local PALETTE = {
+  shell = rgb(0x161c25), title = rgb(0x232e3d), side = rgb(0x1a222d), inset = rgb(0x111822),
+  control = rgb(0x202a37), border = rgb(0x334153), edge = rgb(0x495b71), line = rgb(0x273341),
+  selected = rgb(0x233d53), text = rgb(0xebf0f7), muted = rgb(0xa7b6c7), accent = rgb(0x9ad4f5),
+  hover = rgb(0x2a4054), green = rgb(0x78dfbd), red = rgb(0xffafa4), gold = rgb(0xffd08a),
+  lilac = rgb(0xcbb3ff), clear = { 0, 0, 0, 0 }, danger = rgb(0x36272f), danger_edge = rgb(0x64434a),
+}
+local P = PALETTE
+
+-- ImGui style colours, pushed for every frame of the window.
+local STYLE_COLORS = {
+  { 'Text', P.text }, { 'TextDisabled', P.muted }, { 'Border', P.border }, { 'WindowBg', P.shell },
+  { 'ChildBg', P.clear }, { 'PopupBg', P.side }, { 'TitleBg', P.title }, { 'TitleBgActive', P.title },
+  { 'TitleBgCollapsed', P.title }, { 'FrameBg', P.inset }, { 'FrameBgHovered', P.control },
+  { 'FrameBgActive', P.control }, { 'Button', P.control }, { 'ButtonHovered', P.hover },
+  { 'ButtonActive', P.selected }, { 'Header', P.selected }, { 'HeaderHovered', P.hover },
+  { 'HeaderActive', P.selected }, { 'CheckMark', P.accent }, { 'Separator', P.border },
+  { 'Tab', P.clear }, { 'TabHovered', P.hover }, { 'TabSelected', P.selected }, { 'TabSelectedOverline', P.accent },
+  { 'TableHeaderBg', P.control }, { 'TableBorderStrong', P.border }, { 'TableBorderLight', P.line },
+  { 'PlotHistogram', P.green }, { 'ScrollbarBg', P.inset }, { 'ScrollbarGrab', P.edge },
+  { 'ScrollbarGrabHovered', P.muted }, { 'ScrollbarGrabActive', P.accent }, { 'ResizeGrip', P.border },
+  { 'ResizeGripHovered', P.muted }, { 'ResizeGripActive', P.accent },
 }
 
-local modes = {
-  manual = { 'Manual', muted, 'You control tribute yourself.' },
-  on = { 'Always on', green, 'Keeps personal tribute on.' },
-  off = { 'Off at renewal', gold, 'Turns off before the next charge.' },
-  forceoff = { 'Force off', red, 'Turns off now. Unused time is lost.' },
-  auto = { 'In combat', accent, 'Turns on when you fight.', 'Off before the next charge after combat.' },
-  named = { 'Named only', lilac, 'Turns on when you fight a named NPC.', 'Off before the next charge after the fight.' },
-  inherit = { 'Use default', muted, 'Remove this rule and follow the default.' },
-  all = { 'All modes', text },
+local MODES = {
+  manual = { label = 'Manual', color = P.muted, hint = 'You control tribute yourself.' },
+  on = { label = 'Always on', color = P.green, hint = 'Keeps personal tribute on.' },
+  off = { label = 'Off at renewal', color = P.gold, hint = 'Turns off before the next charge.' },
+  forceoff = { label = 'Force off', color = P.red, hint = 'Turns off now. Unused time is lost.' },
+  auto = { label = 'In combat', color = P.accent, hint = 'Turns on when you fight.',
+    detail = 'Off before the next charge after combat.' },
+  named = { label = 'Named only', color = P.lilac, hint = 'Turns on when you fight a named NPC.',
+    detail = 'Off before the next charge after the fight.' },
+  inherit = { label = 'Use default', color = P.muted, hint = 'Remove this rule and follow the default.' },
+  all = { label = 'All modes', color = P.text },
+}
+for _, mode in pairs(MODES) do
+  mode.about = mode.detail and (mode.hint .. ' ' .. mode.detail) or mode.hint
+end
+
+-- Sizes in pixels at UI scale 1.
+local SIZE = {
+  window_w = 940, window_h = 620, min_w = 810, min_h = 570, screen_margin = 12,
+  window_pad = 12, window_rounding = 7, rounding = 4, border = 1, scrollbar = 10,
+  frame_pad_x = 8, frame_pad_y = 5, item_spacing_x = 8, item_spacing_y = 6, cell_pad_x = 8, cell_pad_y = 3,
+  popup_pad_x = 8, popup_pad_y = 6,
+  sidebar_w = 300, mode_column_w = 150, filter_w = 144, new_mode_w = 134, bar_h = 6,
+  mini_w = 240, handle_w = 28, mini_pad = 8, mini_gap = 4, mini_bar_h = 3, mini_top = 16, mini_rounding = 5,
+}
+local ZONE_WEIGHT, SHORT_WEIGHT = 3, 2   -- the stretch columns' share of the table width
+local MARGIN_ROWS = 1                    -- rows drawn beyond each edge of the visible list
+local FILL_WIDTH = -1                    -- an item width below zero fills the rest of the line
+local READOUT_ALPHA, READOUT_FADED = 0.94, 0.18
+
+local function caption(icon, text)
+  local shown = icon .. '  ' .. text
+  return { shown = shown, id = shown .. '###' .. text }
+end
+
+local LABEL = {
+  title = icons.FA_TROPHY .. '  ' .. window.NAME .. '###' .. window.NAME,
+  mini = caption(icons.FA_COMPRESS, 'Mini'),
+  benefit_window = caption(icons.FA_EXTERNAL_LINK, 'Tribute window'),
+  add_rule = caption(icons.FA_PLUS, 'Add rule'),
+  off_now = caption(icons.FA_POWER_OFF, 'Turn off now'),
+  search = icons.FA_SEARCH .. '  Search zones or short names',
+  remove = icons.FA_TIMES .. '##remove',
+  expand = icons.FA_EXPAND .. '##expand',
+  saved = icons.FA_CHECK,
+  warning = icons.FA_EXCLAMATION_TRIANGLE,
+  here = icons.FA_MAP_MARKER,
+  state = icons.FA_CIRCLE,
+  grip = icons.FA_ELLIPSIS_V,
+  mini_title = icons.FA_TROPHY .. '  Tribute',
 }
 
 function window.clock(ms)
@@ -47,16 +100,22 @@ function window.thousands(n)
   return sign .. grouped:gsub('^,', '')
 end
 
-local page, query, filter, adding, draft, draft_mode, focus, reverse
+local page, query, filter, adding, draft, draft_mode, focus, select_rules
+local reverse = false
 local matches, cached_rows, pinned, scroll_top, summary = {}, nil, nil, true
 local reveal, reveal_index, draft_key, duplicate, focus_draft
 local previous, labels = {}, {}
 
 function window.reset()
-  page, query, filter, adding, focus, reverse = 'rules', '', 'all', false, true, false
+  page, query, filter, adding, focus, select_rules = 'rules', '', 'all', false, true, true
   cached_rows, scroll_top, reveal, reveal_index = nil, true, nil, nil
 end
 window.reset()
+
+-- A queued Add can be dropped by the loop's action cap: then no row will appear to scroll to.
+function window.forget_reveal()
+  reveal, reveal_index = nil, nil
+end
 
 -- The loop replaces the rule list only when its contents or the current zone
 -- change. Search is literal so punctuation in a zone name is safe.
@@ -84,8 +143,9 @@ local function filtered(view)
   for i = #matches, n + 1, -1 do matches[i] = nil end
   local total = #cached_rows
   local shown = n + (pinned and 1 or 0)
-  labels.count = tostring(total)
-  summary = (total == shown and labels.count or (shown .. ' of ' .. labels.count))
+  local count = tostring(total)
+  labels.rules_tab = 'Zone rules (' .. count .. ')###rules'
+  summary = (total == shown and count or (shown .. ' of ' .. count))
     .. (total == 1 and ' zone rule' or ' zone rules') .. '  ·  Changes save automatically'
 end
 
@@ -93,66 +153,79 @@ local function clear_search()
   query, filter, cached_rows, scroll_top = '', 'all', nil, true
 end
 
--- Coordinates below are in logical pixels relative to the window.
-local I, s, left, top
-local function at(x, y) I.SetCursorScreenPos(left + x*s, top + y*s) end
-
-local function rect(x, y, w, h, c, round)
-  I.DrawRectFilled(left+x*s, top+y*s, left+(x+w)*s, top+(y+h)*s, c[1], c[2], c[3], 1, (round or 0)*s)
+-- Per-frame sizes, measured from the current font.
+local I
+local m = {}
+local function metrics(io)
+  local scale = io.uiScale or 1
+  local _, text_h = I.CalcTextSize('Ag')
+  m.scale, m.text_h = scale, text_h
+  m.pad_x, m.pad_y = SIZE.frame_pad_x * scale, SIZE.frame_pad_y * scale
+  m.spacing_x, m.spacing_y = SIZE.item_spacing_x * scale, SIZE.item_spacing_y * scale
+  m.cell_x, m.cell_y = SIZE.cell_pad_x * scale, SIZE.cell_pad_y * scale
+  m.frame_h = text_h + 2 * m.pad_y
+  m.row_h = m.frame_h + 2 * m.cell_y
+  m.header_h = text_h + 2 * m.cell_y
 end
 
-local function stroke(x, y, x2, y2, c)
-  I.DrawLine(left+x*s, top+y*s, left+x2*s, top+y2*s, c[1], c[2], c[3], 1, 1.3*s)
-end
-
-local function label(x, y, value, c, size, width)
-  c = c or text
-  local px, py = left+x*s, top+y*s
-  if width then I.PushClipRect(px, py, px + width*s, py + 23*s, true) end
-  I.DrawText(px, py, c[1], c[2], c[3], 1, value, (size or 14)*s)
-  if width then I.PopClipRect() end
-end
-
-local function right(x, y, value, c)
-  label(x - I.CalcTextSize(value)/s, y, value, c)
-end
+local function px(n) return n * m.scale end
 
 local function tip(value)
   if value and I.IsItemHovered() then I.SetTooltip('%s', value) end
 end
 
-local function button(id, x, y, w, h, ink, bg)
-  at(x, y)
+local function colored(color, value) I.TextColored(color, value) end
+
+local function button_width(shown) return (I.CalcTextSize(shown)) + 2 * m.pad_x end
+
+-- Text beside framed widgets sits lower by the frame padding to share their baseline.
+local function align_text()
+  local x, y = I.GetCursorPos()
+  I.SetCursorPos(x, y + m.pad_y)
+end
+
+local function align_right(width)
+  local x, y = I.GetCursorPos()
+  local avail = I.GetContentRegionAvail()
+  I.SetCursorPos(x + math.max(0, avail - width), y)
+end
+
+-- Ends the current line with a value against the right edge.
+local function right_text(value, color)
+  I.SameLine()
+  align_right((I.CalcTextSize(value)))
+  colored(color, value)
+end
+
+local function button(id, width, ink, bg)
   if ink then I.PushStyleColor(ImGuiCol.Text, ink) end
-  if bg then
-    I.PushStyleColor(ImGuiCol.Button, bg)
-    I.PushStyleColor(ImGuiCol.Border, clear)
-  end
-  local pressed = I.Button(id, w*s, h*s)
-  if bg then I.PopStyleColor(2) end
+  if bg then I.PushStyleColor(ImGuiCol.Button, bg) end
+  local pressed = I.Button(id, width or 0, 0)
+  if bg then I.PopStyleColor() end
   if ink then I.PopStyleColor() end
   return pressed
 end
 
 local function option(key, current)
-  local info = modes[key]
-  I.PushStyleColor(ImGuiCol.Text, info[2])
-  local _, pressed = I.Selectable(info[1], key == current)
+  local info = MODES[key]
+  I.PushStyleColor(ImGuiCol.Text, info.color)
+  local _, pressed = I.Selectable(info.label, key == current)
   I.PopStyleColor()
-  tip(info[3])
+  tip(info.hint)
   if pressed and key ~= current then return key end
 end
 
-local function combo(id, current, extra, x, y, w, preview)
-  at(x, y)
-  I.SetNextItemWidth(w*s)
-  I.PushStyleColor(ImGuiCol.Text, modes[current][2])
-  I.PushStyleVar(ImGuiStyleVar.WindowPadding, 8*s, 6*s)
-  local open = I.BeginCombo(id, preview or modes[current][1])
+-- A mode picker in the mode's colour; returns the picked key. extra is offered before the modes.
+local function mode_combo(id, current, extra, width, preview)
+  local info = MODES[current]
+  I.SetNextItemWidth(width)
+  I.PushStyleColor(ImGuiCol.Text, info.color)
+  I.PushStyleVar(ImGuiStyleVar.WindowPadding, px(SIZE.popup_pad_x), px(SIZE.popup_pad_y))
+  local open = I.BeginCombo(id, preview or info.label)
   I.PopStyleVar()
   I.PopStyleColor()
   if not open then
-    tip(modes[current][3])
+    tip(info.hint)
     return
   end
   local choice
@@ -167,182 +240,234 @@ local function zone_action(actions, zone, mode)
   actions[#actions + 1] = { kind = 'zone', zone = zone, mode = mode }
 end
 
-local function tab(id, active, x, w)
-  local pressed = button(id, x, 55, w, 36, active and accent or muted, active and selected or clear)
-  if active then rect(x, 89, w, 2, accent) end
-  return pressed
-end
+-- The search box shares its row with the filter, Clear and Add rule: three gaps between four items.
+local TOOLBAR_GAPS = 3
+local RULE_COLUMNS = 4 -- Zone, Short name, Mode, remove
 
-local function toolbar(view, w)
-  rect(16, 90, w-32, 1, border)
-  if tab('##rulesTab', page == 'rules', 16, 140) then page = 'rules' end
-  local ink = page == 'rules' and accent or muted
-  for y = 68, 78, 5 do
-    rect(27, y, 2, 1.5, ink)
-    rect(31, y, 10, 1.5, ink)
-  end
-  label(49, 66, 'Zone rules', ink)
-  rect(119, 63, 30, 20, hover, 4)
-  label(134-I.CalcTextSize(labels.count)/s/2, 66, labels.count, accent, 13)
-  if tab('Benefits', page == 'benefits', 160, 90) then page, adding = 'benefits', false end
-  if page ~= 'rules' then return end
-  if button('+ Add rule', w-118, 55, 102, 29, accent, clear) then
+local function toolbar(view)
+  local filter_w = px(SIZE.filter_w)
+  local clear_w, add_w = button_width('Clear'), button_width(LABEL.add_rule.shown)
+  local avail = I.GetContentRegionAvail()
+  I.SetNextItemWidth(math.max(filter_w, avail - filter_w - clear_w - add_w - TOOLBAR_GAPS * m.spacing_x))
+  local value, changed = I.InputTextWithHint('##search', LABEL.search, query)
+  if changed then query, cached_rows, scroll_top = value, nil, true end
+  I.SameLine()
+  local picked = mode_combo('##filter', filter, 'all', filter_w)
+  if picked then filter, cached_rows, scroll_top = picked, nil, true end
+  I.SameLine()
+  I.BeginDisabled(query == '' and filter == 'all')
+  if button('Clear', clear_w, P.muted) then clear_search() end
+  I.EndDisabled()
+  I.SameLine()
+  if button(LABEL.add_rule.id, add_w, P.accent) then
     adding, draft, draft_mode, draft_key, duplicate = not adding, '', view.default_mode, nil, false
     focus_draft = adding
   end
-  at(16, 104)
-  I.SetNextItemWidth((w-237)*s)
-  local value, changed = I.InputTextWithHint('##search', '      Search zones or short names', query)
-  if query == '' and not I.IsItemActive() then
-    I.DrawCircle(left+31*s, top+115*s, 5*s, table.unpack(muted))
-    stroke(35, 119, 39, 123, muted)
-  end
-  if changed then query, cached_rows, scroll_top = value, nil, true end
-  local picked = combo('##filter', filter, 'all', w-212, 104, 144)
-  if picked then filter, cached_rows, scroll_top = picked, nil, true end
-  I.BeginDisabled(query == '' and filter == 'all')
-  if button('Clear', w-63, 104, 47, 27, muted, clear) then clear_search() end
-  I.EndDisabled()
 end
 
-local function add_rule(view, actions, w)
-  local y = 146
-  at(16, y)
+local function add_rule(view, actions)
+  local mode_w, add_w, cancel_w = px(SIZE.new_mode_w), button_width('Add'), button_width('Cancel')
+  local avail = I.GetContentRegionAvail()
   if focus_draft then I.SetKeyboardFocusHere(); focus_draft = false end
-  I.SetNextItemWidth((w-310)*s)
+  I.SetNextItemWidth(math.max(mode_w, avail - mode_w - add_w - cancel_w - 3 * m.spacing_x))
   local value, changed = I.InputTextWithHint('##shortname', 'Zone short name', draft)
   if changed then
     draft, cached_rows = value, nil
     draft_key = logic.zone_key(draft:match('^%s*([%w_%-]+)%s*$'))
     filtered(view)
   end
-  draft_mode = combo('##newmode', draft_mode, nil, w-285, y, 134) or draft_mode
+  I.SameLine()
+  draft_mode = mode_combo('##newmode', draft_mode, nil, mode_w) or draft_mode
+  I.SameLine()
   local key = draft_key
   I.BeginDisabled(not key or duplicate)
-  if button('Add', w-143, y, 54, 27, accent) and key and not duplicate then
+  if button('Add', add_w, P.accent) and key and not duplicate then
     zone_action(actions, key, draft_mode)
     adding, reveal = false, key
     clear_search()
   end
   I.EndDisabled()
-  if button('Cancel', w-82, y, 66, 27) then adding = false end
-  if duplicate then label(17, y+32, 'A rule already exists. Edit its mode in the list.', gold, 13)
-  elseif not key then label(17, y+32, 'Use a short name such as poknowledge.', muted, 13) end
+  I.SameLine()
+  if button('Cancel', cancel_w) then adding = false end
+  if duplicate then colored(P.gold, 'A rule already exists. Edit its mode in the list.')
+  elseif not key then I.TextDisabled('Use a short name such as poknowledge.') end
 end
 
-local function pin(x, y, c)
-  local px, py = left+x*s, top+y*s
-  I.DrawCircle(px, py, 5*s, c[1], c[2], c[3], 1, 1.4*s)
-  I.DrawCircleFilled(px, py, 1.6*s, table.unpack(c))
-  stroke(x-4, y+3, x, y+9, c)
-  stroke(x+4, y+3, x, y+9, c)
+local function zone_cell(row, name)
+  align_text()
+  if row == pinned then
+    colored(P.accent, LABEL.here .. '  ' .. (name or row.zone))
+  else
+    colored(P.text, name or row.zone)
+  end
+  if not I.IsItemHovered() then return end
+  if name then I.SetTooltip('%s (%s)', name, row.zone)
+  else I.SetTooltip('%s is a short name. Visit this zone to see its full name.', row.zone) end
 end
 
-local function rule_row(view, actions, row, y, w, short, mode)
-  local here = row == pinned
-  local name = row.name or (here and view.zone_long)
-  if here then
-    rect(16, y, w-32, 40, selected)
-    rect(16, y, 3, 40, accent)
-    pin(33, y+18, accent)
-    local here_x = math.min(short-46, 58 + I.CalcTextSize(name or row.zone)/s)
-    label(here_x, y+13, 'Here', accent, 13)
-  end
-  rect(16, y+39, w-32, 1, line)
-  local x = here and 48 or 30
-  label(x, y+13, name or row.zone, here and accent or text, 14, short-x-(here and 50 or 6))
-  label(short, y+13, name and row.zone or '—', muted, 14, mode-short-5)
-  if I.IsWindowHovered() and I.IsMouseHoveringRect(left+16*s, top+y*s, left+mode*s, top+(y+40)*s) then
-    if name then I.SetTooltip('%s (%s)', name, row.zone)
-    else I.SetTooltip('%s is a short name. Visit this zone to see its full name.', row.zone) end
-  end
+local function rule_row(view, actions, row)
+  local name = row.name or (row == pinned and view.zone_long)
   I.PushID(row.zone)
-  local picked = combo('##rule', row.mode, nil, mode, y+6, 139)
+  I.TableNextRow()
+  I.TableNextColumn()
+  zone_cell(row, name)
+  I.TableNextColumn()
+  align_text()
+  colored(P.muted, name and row.zone or '-')
+  I.TableNextColumn()
+  local picked = mode_combo('##rule', row.mode, nil, FILL_WIDTH)
   if picked then zone_action(actions, row.zone, picked) end
-  if button('×##remove', w-66, y+6, 27, 27, muted, clear) then zone_action(actions, row.zone) end
+  I.TableNextColumn()
+  I.PushStyleColor(ImGuiCol.Text, P.muted)
+  I.PushStyleColor(ImGuiCol.Button, P.clear)
+  if I.Button(LABEL.remove, m.frame_h, m.frame_h) then zone_action(actions, row.zone) end
+  I.PopStyleColor(2)
   if I.IsItemHovered() then I.SetTooltip('Remove %s and use the default mode', row.zone) end
   I.PopID()
 end
 
-local function empty_rules(y, w)
-  label(30, y+23, 'No zone rules yet', text, 16)
-  label(30, y+50, 'Choose a mode for this zone or add a rule by short name.', muted, 13)
-  rect(30, y+84, w-60, 1, border)
-  for i, key in ipairs(logic.MODES) do
-    local info = modes[key]
-    local row_y = y+104 + (i-1)*28
-    label(30, row_y, info[1], info[2])
-    label(157, row_y, info[3], muted, 13)
-  end
+-- Stands in for rows that are not drawn, so the scroll range stays the full list's.
+local function spacer_row(rows)
+  if rows <= 0 then return end
+  I.TableNextRow()
+  I.TableNextColumn()
+  I.Dummy(1, rows * m.row_h - 2 * m.cell_y)
 end
 
-local function zone_table(view, actions, w, bottom)
+local function read_sort()
+  local specs = I.TableGetSortSpecs()
+  if not specs or not specs.SpecsDirty then return end
+  local spec = specs.SpecsCount > 0 and specs:Specs(1)
+  local descending = spec and spec.SortDirection == ImGuiSortDirection.Descending or false
+  if descending ~= reverse then reverse, cached_rows, scroll_top = descending, nil, true end
+  specs.SpecsDirty = false
+end
+
+local function setup_columns()
+  local c = ImGuiTableColumnFlags
+  I.TableSetupColumn('Zone', c.WidthStretch | c.DefaultSort, ZONE_WEIGHT)
+  I.TableSetupColumn('Short name', c.WidthStretch | c.NoSort, SHORT_WEIGHT)
+  I.TableSetupColumn('Mode', c.WidthFixed | c.NoSort, px(SIZE.mode_column_w))
+  I.TableSetupColumn('##remove', c.WidthFixed | c.NoSort, m.frame_h)
+  -- The header row stays put, and the current zone's row under it when it is listed.
+  I.TableSetupScrollFreeze(0, pinned and 2 or 1)
+end
+
+-- Only the rows in view are submitted; spacer rows keep the scroll range.
+local function visible_rows(view, actions, view_h)
+  if scroll_top then I.SetScrollY(0); scroll_top = false end
+  if reveal_index then
+    I.SetScrollY(math.max(0, (reveal_index - 0.5) * m.row_h - view_h / 2))
+    reveal_index = nil
+  end
+  local top = math.floor(I.GetScrollY() / m.row_h)
+  local first = math.max(1, math.min(top + 1 - MARGIN_ROWS, #matches))
+  local last = math.min(#matches, top + math.ceil(view_h / m.row_h) + MARGIN_ROWS)
+  spacer_row(first - 1)
+  for i = first, last do rule_row(view, actions, matches[i]) end
+  spacer_row(#matches - math.max(last, first - 1))
+end
+
+local function zone_table(view, actions)
+  local _, height = I.GetContentRegionAvail()
+  local t = ImGuiTableFlags
+  if not I.BeginTable('##rules', RULE_COLUMNS, t.ScrollY | t.BordersInnerH | t.Sortable, 0, height) then return end
   filtered(view)
-  local y = adding and 204 or 145
-  local short, mode = math.floor((w-196)*0.60), w-211
-  rect(16, y, w-32, 31, control, 3)
-  if button('Zone  ###sort', 16, y, 64, 31, muted, clear) then
-    reverse, cached_rows, scroll_top = not reverse, nil, true
-  end
-  local dy = reverse and 5 or -5
-  stroke(71, y+16-dy, 71, y+16+dy, accent)
-  stroke(67, y+16, 71, y+16+dy, accent)
-  stroke(75, y+16, 71, y+16+dy, accent)
-  tip('Reverse alphabetical order. Your current zone stays first.')
-  label(short, y+8, 'Short name', muted)
-  label(mode+8, y+8, 'Mode', muted)
-  y = y + 31
-  if pinned then
-    rule_row(view, actions, pinned, y, w, short, mode)
-    y = y + 40
-  end
-  local h, step = bottom-y-8, 40
-  at(16, y)
-  if I.BeginChild('##rules', (w-32)*s, h*s, false) then
-    if scroll_top then I.SetScrollY(0); scroll_top = false end
-    if #view.zones == 0 then
-      empty_rules(y, w)
-    elseif #matches == 0 and not pinned then
-      label(30, y+23, 'No matching zones', text, 16)
-      label(30, y+50, 'Clear the search or try another mode.', muted, 13)
-    else
-      -- Only submit visible widgets. The spacer preserves the full scroll range.
-      local offset = I.GetScrollY()/s
-      local first = 1 + math.floor(offset/step)
-      local last = math.min(#matches, math.ceil((offset+h)/step))
-      if reveal_index then
-        I.SetScrollY(math.max(0, ((reveal_index-0.5)*step - h/2)*s))
-        reveal_index = nil
-      end
-      for i = first, last do
-        rule_row(view, actions, matches[i], y + (i-1)*step - offset, w, short, mode)
-      end
-      if #matches > 0 then
-        at(16, y + #matches*step - offset - 1)
-        I.Dummy(1, s)
-      end
-    end
-  end
-  I.EndChild()
+  setup_columns()
+  -- The sort is read after the columns are set up: reading it fixes the table's layout for this frame.
+  read_sort()
+  filtered(view)
+  I.TableHeadersRow()
+  if pinned then rule_row(view, actions, pinned) end
+  visible_rows(view, actions, height - m.header_h - (pinned and m.row_h or 0))
+  I.EndTable()
 end
 
-local function benefits(title_text, rows, y, w)
-  label(21, y, title_text, accent, 16)
-  rect(21, y+27, w-42, 1, border)
-  y = y + 37
-  if #rows == 0 then label(25, y, 'None chosen', muted) end
-  for _, value in ipairs(rows) do
-    at(25, y)
-    I.BulletText('%s', value)
-    y = y + 31
+local function empty_rules()
+  I.Spacing()
+  I.Text('No zone rules yet')
+  I.TextDisabled('Choose a mode for this zone or add a rule by short name.')
+  I.Separator()
+  if not I.BeginTable('##modes', 2, 0) then return end
+  for _, key in ipairs(logic.MODES) do
+    local info = MODES[key]
+    I.TableNextRow()
+    I.TableNextColumn()
+    colored(info.color, info.label)
+    I.TableNextColumn()
+    I.TextDisabled(info.hint)
   end
-  return y + (#rows == 0 and 31 or 0) + 17
+  I.EndTable()
+end
+
+local function rules_page(view, actions)
+  toolbar(view)
+  if adding then add_rule(view, actions) end
+  filtered(view)
+  if #view.zones == 0 then
+    empty_rules()
+  elseif #matches == 0 and not pinned then
+    I.Spacing()
+    I.Text('No matching zones')
+    I.TextDisabled('Clear the search or try another mode.')
+  else
+    zone_table(view, actions)
+  end
+end
+
+local function benefit_list(title, rows)
+  I.SeparatorText(title)
+  if #rows == 0 then I.TextDisabled('None chosen') end
+  for _, value in ipairs(rows) do I.BulletText(value) end
+  I.Spacing()
+end
+
+local function benefits_page(view)
+  benefit_list('Personal benefits', view.personal)
+  benefit_list('Guild benefits', view.guild)
+  I.TextDisabled('Zone rules control personal tribute only.')
+end
+
+-- Mini and Tribute window sit on the tab bar's row, against its right edge, flat like the tabs. The bar holds two
+-- short tabs, so they never reach the buttons. The cursor goes back to the row's start for the bar itself.
+local function tab_row_buttons(actions)
+  local x, y = I.GetCursorPos()
+  local mini_w, benefit_w = button_width(LABEL.mini.shown), button_width(LABEL.benefit_window.shown)
+  align_right(mini_w + m.spacing_x + benefit_w)
+  I.PushStyleColor(ImGuiCol.Button, P.clear)
+  I.PushStyleColor(ImGuiCol.Border, P.clear)
+  if button(LABEL.mini.id, mini_w, P.accent) then actions[#actions + 1] = { kind = 'mini' } end
+  tip('Show a small, click-through tribute display')
+  I.SameLine()
+  if button(LABEL.benefit_window.id, benefit_w) then actions[#actions + 1] = { kind = 'benefit_window' } end
+  tip("Open the game's Tribute Benefits window")
+  I.PopStyleColor(2)
+  I.SetCursorPos(x, y)
+end
+
+local function main_pane(view, actions)
+  filtered(view)
+  tab_row_buttons(actions)
+  if not I.BeginTabBar('##pages') then return end
+  local flags = select_rules and I.TabItemFlags.SetSelected or 0
+  select_rules = false
+  if I.BeginTabItem(labels.rules_tab, flags) then
+    page = 'rules'
+    rules_page(view, actions)
+    I.EndTabItem()
+  end
+  if I.BeginTabItem('Benefits') then
+    if page ~= 'benefits' then page, adding = 'benefits', false end
+    benefits_page(view)
+    I.EndTabItem()
+  end
+  I.EndTabBar()
 end
 
 local function tribute_state(active)
-  if active == nil then return 'Unknown', muted end
-  if active then return 'On', green end
-  return 'Off', red
+  if active == nil then return 'Unknown', P.muted end
+  if active then return 'On', P.green end
+  return 'Off', P.red
 end
 
 local function period_label(ms)
@@ -353,262 +478,288 @@ local function period_label(ms)
   return labels.time or 'Unknown'
 end
 
-local function status(view, actions, x, w)
+local function value_row(name, value, color)
+  I.TextDisabled(name)
+  right_text(value, color)
+end
+
+local function refresh_numbers(view)
   if previous.favour ~= view.favour then
     previous.favour, labels.favour = view.favour, window.thousands(view.favour)
   end
   if previous.cost ~= view.cost then
     previous.cost, labels.cost = view.cost, view.cost and window.thousands(view.cost)
   end
+end
+
+local function status(view, actions)
+  refresh_numbers(view)
   local active = view.active
   local ms = active and view.remaining or (active == false and view.next_period)
   local state, tint = tribute_state(active)
-  label(x, 66, 'Personal tribute', text, 16)
-  right(x+w, 67, state, tint)
-  I.DrawCircleFilled(left+(x+w-10)*s-I.CalcTextSize(state), top+74*s, 3.5*s, table.unpack(tint))
-  label(x, 106, 'Favour', muted)
-  right(x+w, 106, labels.favour, gold)
-  label(x, 133, 'Cost per period', muted)
-  right(x+w, 133, labels.cost or 'Unknown', text)
-  label(x, 160, active == false and 'Next period' or 'Period left', muted)
-  right(x+w, 160, period_label(ms), text)
-  rect(x, 185, w, 6, inset, 3)
-  if active and ms and ms > 0 then rect(x, 185, w * math.min(ms/view.period_ms, 1), 6, green, 3) end
+  I.Text('Personal tribute')
+  right_text(LABEL.state .. ' ' .. state, tint)
+  I.Spacing()
+  value_row('Favour', labels.favour, P.gold)
+  value_row('Cost per period', labels.cost or 'Unknown', P.text)
+  value_row(active == false and 'Next period' or 'Period left', period_label(ms), P.text)
+  local fraction = active and ms and ms > 0 and math.min(ms / view.period_ms, 1) or 0
+  I.ProgressBar(fraction, FILL_WIDTH, px(SIZE.bar_h), '')
+  local avail = I.GetContentRegionAvail()
   I.BeginDisabled(not active)
-  I.PushStyleColor(ImGuiCol.Border, danger_edge)
-  I.PushStyleColor(ImGuiCol.Button, danger)
-  if button('Turn off now', x, 208, w, 30, red) then actions[#actions + 1] = { kind = 'off_now' } end
-  I.PopStyleColor(2)
+  I.PushStyleColor(ImGuiCol.Border, P.danger_edge)
+  if button(LABEL.off_now.id, avail, P.red, P.danger) then actions[#actions + 1] = { kind = 'off_now' } end
+  I.PopStyleColor()
   I.EndDisabled()
   tip('Turns tribute off immediately. Unused time is lost.')
 end
 
-local function sidebar(view, actions, split, width)
-  local x, w = split+18, width-split-36
-  status(view, actions, x, w)
-  rect(x, 257, w, 1, border)
-  label(x, 276, 'Current zone', muted)
-  if view.zone_long and view.zone then right(x+w, 276, view.zone, muted) end
-  pin(x+6, 311, accent)
-  label(x+22, 303, view.zone_long or view.zone or 'Waiting for zone', text, 17, w-22)
-  local inherit = not view.zone_mode
+local function current_zone(view, actions)
+  I.TextDisabled('Current zone')
+  if view.zone_long and view.zone then right_text(view.zone, P.muted) end
+  local zone = view.zone_long or view.zone or 'Waiting for zone'
+  if previous.zone ~= zone then previous.zone, labels.zone = zone, LABEL.here .. '  ' .. zone end
+  colored(P.text, labels.zone)
   if previous.default ~= view.default_mode then
     previous.default = view.default_mode
-    labels.inherit = 'Use default  ·  ' .. modes[view.default_mode][1]
+    labels.inherit = 'Use default  ·  ' .. MODES[view.default_mode].label
   end
+  local avail = I.GetContentRegionAvail()
   I.BeginDisabled(not view.zone)
-  local picked = combo('##zonemode', view.zone_mode or 'inherit', 'inherit', x, 336, w, inherit and labels.inherit)
+  local preview = not view.zone_mode and labels.inherit or nil
+  local picked = mode_combo('##zonemode', view.zone_mode or 'inherit', 'inherit', avail, preview)
   I.EndDisabled()
   if picked and view.zone then zone_action(actions, view.zone, picked) end
-  local mode = modes[view.mode]
-  label(x, 371, mode[3], muted, 13)
-  if mode[4] then label(x, 387, mode[4], muted, 13) end
-  rect(x, 407, w, 1, border)
-  label(x, 426, 'Default mode', text, 15)
-  picked = combo('##defaultmode', view.default_mode, nil, x, 454, w)
+  I.PushStyleColor(ImGuiCol.Text, P.muted)
+  I.TextWrapped(MODES[view.mode].about)
+  I.PopStyleColor()
+end
+
+local function default_mode(view, actions)
+  I.Text('Default mode')
+  local picked = mode_combo('##defaultmode', view.default_mode, nil, (I.GetContentRegionAvail()))
   if picked then actions[#actions + 1] = { kind = 'default', mode = picked } end
-  label(x, 493, 'Applies to zones without a rule.', muted, 13)
+  I.PushStyleColor(ImGuiCol.Text, P.muted)
+  I.TextWrapped('Applies to zones without a rule.')
+  I.PopStyleColor()
 end
 
-local function trophy(x, y)
-  stroke(x-6, y, x+6, y, accent)
-  for i = -1, 1, 2 do
-    stroke(x+6*i, y, x+4*i, y+9, accent)
-    stroke(x+4*i, y+9, x, y+12, accent)
-    stroke(x+6*i, y+2, x+10*i, y+2, accent)
-    stroke(x+10*i, y+2, x+8*i, y+6, accent)
-    stroke(x+8*i, y+6, x+5*i, y+7, accent)
-  end
-  stroke(x, y+12, x, y+16, accent)
-  stroke(x-5, y+16, x+5, y+16, accent)
+local function sidebar(view, actions)
+  status(view, actions)
+  I.Separator()
+  current_zone(view, actions)
+  I.Separator()
+  default_mode(view, actions)
 end
 
-local function header(w, actions)
-  rect(1, 1, w-2, 45, title, 6)
-  rect(1, 45, w-2, 1, border)
-  trophy(25, 15)
-  label(48, 13, window.NAME, text, 18)
-  if button('Mini', w-273, 8, 76, 29, accent) then actions[#actions + 1] = { kind = 'mini' } end
-  tip('Show a small, click-through tribute display')
-  rect(w-261, 25, 9, 1.5, accent)
-  if button('Tribute window', w-181, 8, 131, 29, text, clear) then
-    actions[#actions + 1] = { kind = 'benefit_window' }
-  end
-  stroke(w-176, 27, w-167, 18, accent)
-  stroke(w-167, 18, w-167, 25, accent)
-  stroke(w-167, 18, w-174, 18, accent)
-  tip('Open the game’s Tribute Benefits window')
-  return button('×##close', w-41, 8, 30, 29, muted, clear)
-end
-
-local MINI_HANDLE = '##tributemanager-grip'
-local MINI_READOUT = '##tributemanager-status'
-local MINI_WIDTH, HANDLE_WIDTH, MINI_HEIGHT = 230, 28, 54
-
-local function mini_readout(view)
-  local state, tint = tribute_state(view.active)
-  local mode = modes[view.mode]
-  trophy(19, 8)
-  label(36, 9, 'Tribute', text, 15)
-  I.DrawCircleFilled(left+97*s, top+16*s, 3*s, table.unpack(tint))
-  label(106, 9, state, tint, 13)
-  if view.active then
-    right(219, 9, view.remaining and period_label(view.remaining) or '–:––', text)
+local function status_text(view)
+  if view.unsaved then
+    colored(P.red, LABEL.warning .. '  Could not save changes. See chat for details.')
   elseif view.held then
-    right(219, 9, 'Paused', gold)
-  end
-  local zone = view.zone_long or view.zone or 'Waiting for zone'
-  local available = 200 - I.CalcTextSize(mode[1])/s
-  if I.CalcTextSize(zone) > available*s then zone = view.zone or zone end
-  label(11, 29, zone, muted, 13, available)
-  right(219, 29, mode[1], mode[2])
-  if view.active and view.remaining and view.remaining > 0 then
-    rect(10, 47, 210, 3, border, 1.5)
-    rect(10, 47, 210 * math.min(view.remaining/view.period_ms, 1), 3, green, 1.5)
+    colored(P.gold, LABEL.warning .. '  Off by hand until you zone or change the current mode.')
+  else
+    colored(P.green, LABEL.saved)
+    I.SameLine()
+    colored(P.muted, summary)
   end
 end
 
--- ImGui saves and drags only the narrow handle. Giving the readout its own
--- NoInputs window lets item clicks through even as the pointer first enters it.
-local function mini(view, actions, io)
-  local f, v = ImGuiWindowFlags, ImGuiStyleVar
-  local flags = f.NoTitleBar | f.NoResize | f.NoScrollbar | f.NoScrollWithMouse | f.NoFocusOnAppearing
-  s = math.min(io.uiScale or 1, io.width/(MINI_WIDTH + HANDLE_WIDTH), io.height/MINI_HEIGHT)
-  local width, grip, height = math.floor(MINI_WIDTH*s), math.floor(HANDLE_WIDTH*s), math.floor(MINI_HEIGHT*s)
-  I.PushStyleVar(v.WindowPadding, 0, 0)
-  I.PushStyleVar(v.WindowMinSize, 1, 1)
-  I.PushStyleVar(v.WindowRounding, 5*s)
-  I.PushStyleVar(v.WindowBorderSize, 1)
-  I.PushStyleColor(ImGuiCol.Border, edge)
-  I.PushStyleColor(ImGuiCol.WindowBg, title)
+-- Returns true when Done was pressed.
+local function footer(view, actions)
+  local x, y = I.GetCursorPos()
+  local avail = I.GetContentRegionAvail()
+  local reload_w, done_w = button_width('Reload file'), button_width('Done')
+  I.SetCursorPos(x, y + m.pad_y)
+  status_text(view)
+  I.SetCursorPos(x + math.max(0, avail - reload_w - m.spacing_x - done_w), y)
+  if button('Reload file', reload_w) then actions[#actions + 1] = { kind = 'reload' } end
+  tip(view.file)
+  I.SameLine()
+  return button('Done', done_w, P.accent, P.selected)
+end
+
+-- Returns true when Done was pressed.
+local function body(view, actions)
+  filtered(view)
+  local avail_w, avail_h = I.GetContentRegionAvail()
+  local sidebar_w = px(SIZE.sidebar_w)
+  local pane_h = avail_h - m.frame_h - m.spacing_y
+  local f = ImGuiWindowFlags
+  if I.BeginChild('##main', avail_w - sidebar_w - m.spacing_x, pane_h, false, f.NoScrollbar | f.NoScrollWithMouse) then
+    main_pane(view, actions)
+  end
+  I.EndChild()
+  I.SameLine()
+  I.PushStyleColor(ImGuiCol.ChildBg, P.side)
+  local shown = I.BeginChild('##sidebar', sidebar_w, pane_h, true, 0)
+  I.PopStyleColor()
+  if shown then sidebar(view, actions) end
+  I.EndChild()
+  return footer(view, actions)
+end
+
+-- Mini: a small handle window the player drags, and a readout drawn on the foreground list beside it. The
+-- foreground list stays above every window and takes no input, so clicks reach whatever lies under the readout.
+local MINI_HANDLE = '##tributemanager-grip'
+
+local function mini_size()
+  local pad, gap = px(SIZE.mini_pad), px(SIZE.mini_gap)
+  local width = px(SIZE.mini_w)
+  local height = 2 * pad + 2 * m.text_h + 2 * gap + px(SIZE.mini_bar_h)
+  return width, height, px(SIZE.handle_w)
+end
+
+local function place_mini(io, width, height, grip)
   local x, y = I.FindWindowRect(MINI_HANDLE)
   if x then
-    local cx = math.max(width, math.min(io.width-grip, x))
-    local cy = math.max(0, math.min(io.height-height, y))
+    local cx = math.max(width, math.min(io.width - grip, x))
+    local cy = math.max(0, math.min(io.height - height, y))
     if cx ~= x or cy ~= y then I.SetNextWindowPos(cx, cy, ImGuiCond.Always) end
   else
-    -- The Gamepad pack puts the player's health bars in the top left.
-    local inset = 16*s
-    local px, py, pw, ph = I.FindWindowRect('HUD Player')
-    local start = inset
-    if px and px < inset+width+grip and px+pw > inset and py < inset+height and py+ph > inset then
-      start = py+ph+8*s
-    end
-    I.SetNextWindowPos(math.min(width+inset, io.width-grip), math.min(start, io.height-height), ImGuiCond.FirstUseEver)
+    local start = (io.width - width - grip) / 2 + width
+    I.SetNextWindowPos(math.max(width, start), px(SIZE.mini_top), ImGuiCond.FirstUseEver)
   end
   I.SetNextWindowSize(grip, height, ImGuiCond.Always)
-  local visible = I.Begin(MINI_HANDLE, nil, flags)
-  left, top = I.GetWindowPos()
-  if visible then
-    for dx = 11, 17, 6 do
-      for dy = 8, 18, 5 do I.DrawCircleFilled(left+dx*s, top+dy*s, 1.3*s, table.unpack(muted)) end
-    end
-    at(0, 26)
-    if I.InvisibleButton('##expand', grip, height-26*s) then
-      actions[#actions + 1] = { kind = 'expand' }
-      focus = true
-    end
-    if I.IsItemHovered() then
-      rect(1, 26, 26, 27, hover, 4)
-      I.SetTooltip('Open Tribute Manager')
-    end
-    stroke(8, 46, 20, 34, accent)
-    stroke(8, 46, 8, 40, accent)
-    stroke(8, 46, 14, 46, accent)
-    stroke(20, 34, 14, 34, accent)
-    stroke(20, 34, 20, 40, accent)
+end
+
+local function draw_text(x, y, color, alpha, value)
+  I.DrawText(x, y, color[1], color[2], color[3], color[4] * alpha, value)
+end
+
+local function draw_right(right, y, color, alpha, value)
+  draw_text(right - (I.CalcTextSize(value)), y, color, alpha, value)
+end
+
+-- The zone's full name when it fits beside the mode, else its short name.
+local function mini_zone(view, room)
+  local zone = view.zone_long or view.zone or 'Waiting for zone'
+  if (I.CalcTextSize(zone)) > room then zone = view.zone or zone end
+  return zone
+end
+
+local function readout_line_one(view, x, y, right, alpha)
+  local state, tint = tribute_state(view.active)
+  draw_text(x, y, P.text, alpha, LABEL.mini_title)
+  local state_x = x + (I.CalcTextSize(LABEL.mini_title)) + m.spacing_x
+  draw_text(state_x, y, tint, alpha, LABEL.state .. ' ' .. state)
+  if view.active then
+    draw_right(right, y, P.text, alpha, view.remaining and period_label(view.remaining) or '-:--')
+  elseif view.held then
+    draw_right(right, y, P.gold, alpha, 'Paused')
   end
-  I.End()
-  I.PopStyleColor()
-  I.PushStyleColor(ImGuiCol.WindowBg, shell)
-  I.SetNextWindowPos(left-width, top, ImGuiCond.Always)
-  I.SetNextWindowSize(width, height, ImGuiCond.Always)
-  local mx, my = I.GetMousePos()
-  local over = mx >= left-width and mx < left and my >= top and my < top+height
-  I.PushStyleVar(v.Alpha, over and 0.18 or 0.94)
-  if I.Begin(MINI_READOUT, nil, flags | f.NoInputs | f.NoMove | f.NoSavedSettings) then
-    left, top = I.GetWindowPos()
-    I.PushFont(3, 13*s/(io.uiScale or 1))
-    mini_readout(view)
-    I.PopFont()
+end
+
+local function readout(view, left, top, width, height, alpha)
+  local pad, gap = px(SIZE.mini_pad), px(SIZE.mini_gap)
+  local x, right = left + pad, left + width - pad
+  I.DrawRectFilled(left, top, left + width, top + height, P.shell[1], P.shell[2], P.shell[3], alpha,
+    px(SIZE.mini_rounding))
+  I.DrawRect(left, top, left + width, top + height, P.edge[1], P.edge[2], P.edge[3], alpha, px(SIZE.mini_rounding))
+  readout_line_one(view, x, top + pad, right, alpha)
+  local mode = MODES[view.mode]
+  local line_two = top + pad + m.text_h + gap
+  local mode_w = I.CalcTextSize(mode.label)
+  draw_text(x, line_two, P.muted, alpha, mini_zone(view, right - x - mode_w - m.spacing_x))
+  draw_text(right - mode_w, line_two, mode.color, alpha, mode.label)
+  if not (view.active and view.remaining and view.remaining > 0) then return end
+  local bar_top, bar_h = line_two + m.text_h + gap, px(SIZE.mini_bar_h)
+  local fill = (right - x) * math.min(view.remaining / view.period_ms, 1)
+  I.DrawRectFilled(x, bar_top, right, bar_top + bar_h, P.border[1], P.border[2], P.border[3], alpha)
+  I.DrawRectFilled(x, bar_top, x + fill, bar_top + bar_h, P.green[1], P.green[2], P.green[3], alpha)
+end
+
+local function mini_handle(actions, grip)
+  local avail = I.GetContentRegionAvail()
+  align_right((avail + (I.CalcTextSize(LABEL.grip))) / 2)
+  I.TextDisabled(LABEL.grip)
+  local _, rest = I.GetContentRegionAvail()
+  I.PushStyleColor(ImGuiCol.Text, P.accent)
+  I.PushStyleColor(ImGuiCol.Button, P.clear)
+  if I.Button(LABEL.expand, grip, math.max(rest, m.frame_h)) then
+    actions[#actions + 1] = { kind = 'expand' }
+    focus = true
+  end
+  I.PopStyleColor(2)
+  tip('Open Tribute Manager')
+end
+
+local function mini(view, actions, io)
+  local width, height, grip = mini_size()
+  place_mini(io, width, height, grip)
+  local f, v = ImGuiWindowFlags, ImGuiStyleVar
+  local flags = f.NoTitleBar | f.NoResize | f.NoScrollbar | f.NoScrollWithMouse | f.NoFocusOnAppearing
+  I.PushStyleVar(v.WindowPadding, 0, px(SIZE.mini_gap))
+  I.PushStyleVar(v.WindowMinSize, 1, 1)
+  I.PushStyleVar(v.WindowRounding, px(SIZE.mini_rounding))
+  I.PushStyleVar(v.WindowBorderSize, px(SIZE.border))
+  I.PushStyleColor(ImGuiCol.Border, P.edge)
+  I.PushStyleColor(ImGuiCol.WindowBg, P.title)
+  if I.Begin(MINI_HANDLE, nil, flags) then
+    local left, top = I.GetWindowPos()
+    local mx, my = I.GetMousePos()
+    local over = mx >= left - width and mx < left and my >= top and my < top + height
+    -- Foreground is switched off again even when drawing the readout fails, then the error goes on.
+    I.Foreground(true)
+    local ok, err = pcall(readout, view, left - width, top, width, height, over and READOUT_FADED or READOUT_ALPHA)
+    I.Foreground(false)
+    if not ok then error(err, 0) end
+    mini_handle(actions, grip)
   end
   I.End()
   I.PopStyleColor(2)
-  I.PopStyleVar(5)
+  I.PopStyleVar(4)
   return true
 end
 
-local function body(view, actions, w, h)
-  local split, footer = w-300, h-48
-  rect(split, 46, w-split-1, footer-46, side)
-  rect(split, 46, 1, footer-46, border)
-  filtered(view)
-  toolbar(view, split)
-  if page == 'rules' then
-    if adding then add_rule(view, actions, split) end
-    zone_table(view, actions, split, footer)
-  else
-    local y = benefits('Personal benefits', view.personal, 113, split)
-    benefits('Guild benefits', view.guild, y, split)
-    label(21, footer-40, 'Zone rules control personal tribute only.', muted, 13)
+local function place_window(io)
+  local margin = px(SIZE.screen_margin)
+  local w, h = math.min(px(SIZE.window_w), io.width - margin), math.min(px(SIZE.window_h), io.height - margin)
+  I.SetNextWindowSize(w, h, ImGuiCond.FirstUseEver)
+  I.SetNextWindowPos((io.width - w) / 2, (io.height - h) / 2, ImGuiCond.FirstUseEver)
+  I.SetNextWindowSizeConstraints(math.min(px(SIZE.min_w), io.width - margin),
+    math.min(px(SIZE.min_h), io.height - margin), io.width, io.height)
+end
+
+-- Returns how many colours and style variables it pushed.
+local function push_style()
+  for _, pair in ipairs(STYLE_COLORS) do I.PushStyleColor(ImGuiCol[pair[1]], pair[2]) end
+  local v, count = ImGuiStyleVar, 0
+  local function var(index, x, y)
+    I.PushStyleVar(index, x, y)
+    count = count + 1
   end
-  sidebar(view, actions, split, w)
-  rect(1, footer, w-2, 47, side, 6)
-  rect(1, footer, w-2, 1, border)
-  if view.unsaved then
-    label(16, footer+16, 'Could not save changes. See chat for details.', red)
-  elseif view.held then
-    label(16, footer+16, 'Off by hand until you zone or change the current mode.', gold)
-  else
-    stroke(17, footer+24, 21, footer+28, green)
-    stroke(21, footer+28, 28, footer+19, green)
-    label(39, footer+16, summary, muted)
-  end
-  if button('Reload file', w-200, footer+9, 99, 30) then actions[#actions + 1] = { kind = 'reload' } end
-  tip(view.file)
-  return button('Done', w-91, footer+9, 75, 30, accent, selected)
+  var(v.WindowPadding, px(SIZE.window_pad), px(SIZE.window_pad))
+  var(v.WindowRounding, px(SIZE.window_rounding))
+  var(v.WindowBorderSize, px(SIZE.border))
+  var(v.FrameRounding, px(SIZE.rounding))
+  var(v.FrameBorderSize, px(SIZE.border))
+  var(v.FramePadding, m.pad_x, m.pad_y)
+  var(v.ItemSpacing, m.spacing_x, m.spacing_y)
+  var(v.CellPadding, m.cell_x, m.cell_y)
+  var(v.ScrollbarSize, px(SIZE.scrollbar))
+  return #STYLE_COLORS, count
 end
 
 function window.draw(ImGui, view, actions)
   I = ImGui
   local io = I.GetIO()
+  metrics(io)
   if view and view.mini then return mini(view, actions, io) end
-  s = math.min(io.uiScale or 1, (io.width-12)/810, (io.height-12)/570)
-  local w, h = math.min(940*s, io.width-12), math.min(620*s, io.height-12)
-  I.SetNextWindowSize(w, h, ImGuiCond.FirstUseEver)
-  I.SetNextWindowPos((io.width-w)/2, (io.height-h)/2, ImGuiCond.FirstUseEver)
-  I.SetNextWindowSizeConstraints(810*s, 570*s, io.width-4, io.height-4)
+  place_window(io)
   if focus then I.SetNextWindowFocus(); focus = false end
-  local n = 0
-  for key, c in pairs(colors) do
-    I.PushStyleColor(ImGuiCol[key], c)
-    n = n + 1
-  end
-  local v = ImGuiStyleVar
-  I.PushStyleVar(v.WindowPadding, 0, 0)
-  I.PushStyleVar(v.WindowRounding, 7*s)
-  I.PushStyleVar(v.WindowBorderSize, s)
-  I.PushStyleVar(v.FrameRounding, 4*s)
-  I.PushStyleVar(v.FrameBorderSize, s)
-  I.PushStyleVar(v.FramePadding, 8*s, 6*s)
-  I.PushStyleVar(v.ScrollbarSize, 10*s)
+  local colors, style_vars = push_style()
   local f = ImGuiWindowFlags
-  local open, visible = I.Begin(window.NAME, true, f.NoTitleBar | f.NoScrollbar | f.NoScrollWithMouse)
+  local open, visible = I.Begin(LABEL.title, true, f.NoCollapse | f.NoScrollbar | f.NoScrollWithMouse)
   if visible then
-    left, top = I.GetWindowPos()
-    w, h = I.GetWindowSize()
-    I.PushFont(3, 14*s/(io.uiScale or 1))
-    if header(w/s, actions) then open = false end
-    if view then
-      if body(view, actions, w/s, h/s) then open = false end
-    else
-      label(20, 70, 'Waiting for the game...', muted)
+    if not view then
+      I.TextDisabled('Waiting for the game...')
+    elseif body(view, actions) then
+      open = false
     end
-    I.PopFont()
   end
   I.End()
-  I.PopStyleVar(7)
-  I.PopStyleColor(n)
+  I.PopStyleVar(style_vars)
+  I.PopStyleColor(colors)
   return open ~= false
 end
 
