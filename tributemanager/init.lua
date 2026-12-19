@@ -302,10 +302,11 @@ local function set_zone_mode(zone, mode)
   if mode then say(zone .. ': \at' .. mode .. '\ax') else say(zone .. ' uses the default again') end
 end
 
-local function set_window(shown)
-  if shown then window.reset() end
-  if run.values.showWindow == shown then return end
+local function set_window(shown, mini)
+  if mini == nil then mini = run.values.mini end
+  if run.values.showWindow == shown and run.values.mini == mini then return end
   run.values.showWindow = shown
+  run.values.mini = mini
   save()
 end
 
@@ -347,7 +348,8 @@ local function command(...)
   run.refresh = true
   local first = words[1] and words[1]:lower()
   if not first or first == '' then
-    set_window(true)
+    window.reset()
+    set_window(true, false)
   elseif first == 'show' then
     show()
   elseif first == 'list' then
@@ -359,6 +361,7 @@ local function command(...)
   elseif first == 'zone' then
     set_zone(words)
   elseif first == 'ui' then
+    if not run.values.showWindow then window.reset() end
     set_window(not run.values.showWindow)
   elseif logic.normalize_mode(first) then
     set_default(logic.normalize_mode(first))
@@ -408,27 +411,30 @@ local function make_view()
   local long = zone == zone_name() and read(function() return mq.TLO.Zone.Name() end) or nil
   if long == '' then long = nil end
   remember_name(key, long)
-  return {
+  local view = {
+    mini = run.values.mini,
     zone = zone,
     zone_long = long,
     active = run.last_active,
-    favour = favour(),
-    cost = active_cost(),
     remaining = remaining_ms(mq.gettime()),
-    -- While off, the client's timer holds the full period the next turn-on pays for.
-    next_period = not run.last_active and client_remaining_ms() or nil,
     period_ms = period_ms,
     mode = mode,
     source = source,
-    zone_mode = key and run.values.zones[key] or nil,
-    default_mode = run.values.defaultMode,
     held = run.held,
-    zones = zone_rows(),
     unsaved = run.unsaved,
-    file = run.path,
-    personal = benefits('ActiveBenefitList', PERSONAL_BENEFITS),
-    guild = benefits('GuildBenefitList', GUILD_BENEFITS),
   }
+  if view.mini then return view end
+  view.favour = favour()
+  view.cost = active_cost()
+  -- While off, the client's timer holds the full period the next turn-on pays for.
+  view.next_period = not run.last_active and client_remaining_ms() or nil
+  view.zone_mode = key and run.values.zones[key] or nil
+  view.default_mode = run.values.defaultMode
+  view.zones = zone_rows()
+  view.file = run.path
+  view.personal = benefits('ActiveBenefitList', PERSONAL_BENEFITS)
+  view.guild = benefits('GuildBenefitList', GUILD_BENEFITS)
+  return view
 end
 
 -- Acts on the window's clicks, in the order they came.
@@ -450,7 +456,9 @@ local function handle_actions()
   if owner ~= run.key then return end
   if closed then set_window(false) end
   for _, action in ipairs(queued) do
-    if action.kind == 'zone' then
+    if action.kind == 'mini' or action.kind == 'expand' then
+      set_window(true, action.kind == 'mini')
+    elseif action.kind == 'zone' then
       local zone = logic.zone_key(action.zone)
       local mode = action.mode and logic.normalize_mode(action.mode)
       -- nil mode clears the zone; an unknown one is ignored rather than clearing it.
@@ -470,7 +478,7 @@ local function handle_actions()
 end
 
 local function draw()
-  if not run.values.showWindow then return end
+  if not run.values.showWindow or (run.values.mini and not run.view) then return end
   local still_open = window.draw(ImGui, run.view, run.actions)
   if not still_open then run.actions[#run.actions + 1] = { kind = 'close' } end
   for i = #run.actions, MAX_ACTIONS + 1, -1 do run.actions[i] = nil end

@@ -339,6 +339,20 @@ local function benefits(title_text, rows, y, w)
   return y + (#rows == 0 and 31 or 0) + 17
 end
 
+local function tribute_state(active)
+  if active == nil then return 'Unknown', muted end
+  if active then return 'On', green end
+  return 'Off', red
+end
+
+local function period_label(ms)
+  local seconds = ms and math.floor(ms / 1000)
+  if seconds ~= previous.seconds then
+    previous.seconds, labels.time = seconds, ms and window.clock(ms)
+  end
+  return labels.time or 'Unknown'
+end
+
 local function status(view, actions, x, w)
   if previous.favour ~= view.favour then
     previous.favour, labels.favour = view.favour, window.thousands(view.favour)
@@ -348,12 +362,7 @@ local function status(view, actions, x, w)
   end
   local active = view.active
   local ms = active and view.remaining or (active == false and view.next_period)
-  local seconds = ms and math.floor(ms / 1000)
-  if seconds ~= previous.seconds then
-    previous.seconds, labels.time = seconds, ms and window.clock(ms)
-  end
-  local state = active == nil and 'Unknown' or active and 'On' or 'Off'
-  local tint = active == nil and muted or active and green or red
+  local state, tint = tribute_state(active)
   label(x, 66, 'Personal tribute', text, 16)
   right(x+w, 67, state, tint)
   I.DrawCircleFilled(left+(x+w-10)*s-I.CalcTextSize(state), top+74*s, 3.5*s, table.unpack(tint))
@@ -362,7 +371,7 @@ local function status(view, actions, x, w)
   label(x, 133, 'Cost per period', muted)
   right(x+w, 133, labels.cost or 'Unknown', text)
   label(x, 160, active == false and 'Next period' or 'Period left', muted)
-  right(x+w, 160, labels.time or 'Unknown', text)
+  right(x+w, 160, period_label(ms), text)
   rect(x, 185, w, 6, inset, 3)
   if active and ms and ms > 0 then rect(x, 185, w * math.min(ms/view.period_ms, 1), 6, green, 3) end
   I.BeginDisabled(not active)
@@ -401,21 +410,27 @@ local function sidebar(view, actions, split, width)
   label(x, 493, 'Applies to zones without a rule.', muted, 13)
 end
 
+local function trophy(x, y)
+  stroke(x-6, y, x+6, y, accent)
+  for i = -1, 1, 2 do
+    stroke(x+6*i, y, x+4*i, y+9, accent)
+    stroke(x+4*i, y+9, x, y+12, accent)
+    stroke(x+6*i, y+2, x+10*i, y+2, accent)
+    stroke(x+10*i, y+2, x+8*i, y+6, accent)
+    stroke(x+8*i, y+6, x+5*i, y+7, accent)
+  end
+  stroke(x, y+12, x, y+16, accent)
+  stroke(x-5, y+16, x+5, y+16, accent)
+end
+
 local function header(w, actions)
   rect(1, 1, w-2, 45, title, 6)
   rect(1, 45, w-2, 1, border)
-  -- Trophy
-  stroke(19, 15, 31, 15, accent)
-  for i = -1, 1, 2 do
-    stroke(25+6*i, 15, 25+4*i, 24, accent)
-    stroke(25+4*i, 24, 25, 27, accent)
-    stroke(25+6*i, 17, 25+10*i, 17, accent)
-    stroke(25+10*i, 17, 25+8*i, 21, accent)
-    stroke(25+8*i, 21, 25+5*i, 22, accent)
-  end
-  stroke(25, 27, 25, 31, accent)
-  stroke(20, 31, 30, 31, accent)
+  trophy(25, 15)
   label(48, 13, window.NAME, text, 18)
+  if button('Mini', w-273, 8, 76, 29, accent) then actions[#actions + 1] = { kind = 'mini' } end
+  tip('Show a small, click-through tribute display')
+  rect(w-261, 25, 9, 1.5, accent)
   if button('Tribute window', w-181, 8, 131, 29, text, clear) then
     actions[#actions + 1] = { kind = 'benefit_window' }
   end
@@ -424,6 +439,103 @@ local function header(w, actions)
   stroke(w-167, 18, w-174, 18, accent)
   tip('Open the game’s Tribute Benefits window')
   return button('×##close', w-41, 8, 30, 29, muted, clear)
+end
+
+local MINI_HANDLE = '##tributemanager-grip'
+local MINI_READOUT = '##tributemanager-status'
+local MINI_WIDTH, HANDLE_WIDTH, MINI_HEIGHT = 230, 28, 54
+
+local function mini_readout(view)
+  local state, tint = tribute_state(view.active)
+  local mode = modes[view.mode]
+  trophy(19, 8)
+  label(36, 9, 'Tribute', text, 15)
+  I.DrawCircleFilled(left+97*s, top+16*s, 3*s, table.unpack(tint))
+  label(106, 9, state, tint, 13)
+  if view.active then
+    right(219, 9, view.remaining and period_label(view.remaining) or '–:––', text)
+  elseif view.held then
+    right(219, 9, 'Paused', gold)
+  end
+  local zone = view.zone_long or view.zone or 'Waiting for zone'
+  local available = 200 - I.CalcTextSize(mode[1])/s
+  if I.CalcTextSize(zone) > available*s then zone = view.zone or zone end
+  label(11, 29, zone, muted, 13, available)
+  right(219, 29, mode[1], mode[2])
+  if view.active and view.remaining and view.remaining > 0 then
+    rect(10, 47, 210, 3, border, 1.5)
+    rect(10, 47, 210 * math.min(view.remaining/view.period_ms, 1), 3, green, 1.5)
+  end
+end
+
+-- ImGui saves and drags only the narrow handle. Giving the readout its own
+-- NoInputs window lets item clicks through even as the pointer first enters it.
+local function mini(view, actions, io)
+  local f, v = ImGuiWindowFlags, ImGuiStyleVar
+  local flags = f.NoTitleBar | f.NoResize | f.NoScrollbar | f.NoScrollWithMouse | f.NoFocusOnAppearing
+  s = math.min(io.uiScale or 1, io.width/(MINI_WIDTH + HANDLE_WIDTH), io.height/MINI_HEIGHT)
+  local width, grip, height = math.floor(MINI_WIDTH*s), math.floor(HANDLE_WIDTH*s), math.floor(MINI_HEIGHT*s)
+  I.PushStyleVar(v.WindowPadding, 0, 0)
+  I.PushStyleVar(v.WindowMinSize, 1, 1)
+  I.PushStyleVar(v.WindowRounding, 5*s)
+  I.PushStyleVar(v.WindowBorderSize, 1)
+  I.PushStyleColor(ImGuiCol.Border, edge)
+  I.PushStyleColor(ImGuiCol.WindowBg, title)
+  local x, y = I.FindWindowRect(MINI_HANDLE)
+  if x then
+    local cx = math.max(width, math.min(io.width-grip, x))
+    local cy = math.max(0, math.min(io.height-height, y))
+    if cx ~= x or cy ~= y then I.SetNextWindowPos(cx, cy, ImGuiCond.Always) end
+  else
+    -- The Gamepad pack puts the player's health bars in the top left.
+    local inset = 16*s
+    local px, py, pw, ph = I.FindWindowRect('HUD Player')
+    local start = inset
+    if px and px < inset+width+grip and px+pw > inset and py < inset+height and py+ph > inset then
+      start = py+ph+8*s
+    end
+    I.SetNextWindowPos(math.min(width+inset, io.width-grip), math.min(start, io.height-height), ImGuiCond.FirstUseEver)
+  end
+  I.SetNextWindowSize(grip, height, ImGuiCond.Always)
+  local visible = I.Begin(MINI_HANDLE, nil, flags)
+  left, top = I.GetWindowPos()
+  if visible then
+    for dx = 11, 17, 6 do
+      for dy = 8, 18, 5 do I.DrawCircleFilled(left+dx*s, top+dy*s, 1.3*s, table.unpack(muted)) end
+    end
+    at(0, 26)
+    if I.InvisibleButton('##expand', grip, height-26*s) then
+      actions[#actions + 1] = { kind = 'expand' }
+      focus = true
+    end
+    if I.IsItemHovered() then
+      rect(1, 26, 26, 27, hover, 4)
+      I.SetTooltip('Open Tribute Manager')
+    end
+    stroke(8, 46, 20, 34, accent)
+    stroke(8, 46, 8, 40, accent)
+    stroke(8, 46, 14, 46, accent)
+    stroke(20, 34, 14, 34, accent)
+    stroke(20, 34, 20, 40, accent)
+  end
+  I.End()
+  I.PopStyleColor()
+  I.PushStyleColor(ImGuiCol.WindowBg, shell)
+  I.SetNextWindowPos(left-width, top, ImGuiCond.Always)
+  I.SetNextWindowSize(width, height, ImGuiCond.Always)
+  local mx, my = I.GetMousePos()
+  local over = mx >= left-width and mx < left and my >= top and my < top+height
+  I.PushStyleVar(v.Alpha, over and 0.18 or 0.94)
+  if I.Begin(MINI_READOUT, nil, flags | f.NoInputs | f.NoMove | f.NoSavedSettings) then
+    left, top = I.GetWindowPos()
+    I.PushFont(3, 13*s/(io.uiScale or 1))
+    mini_readout(view)
+    I.PopFont()
+  end
+  I.End()
+  I.PopStyleColor(2)
+  I.PopStyleVar(5)
+  return true
 end
 
 local function body(view, actions, w, h)
@@ -460,6 +572,7 @@ end
 function window.draw(ImGui, view, actions)
   I = ImGui
   local io = I.GetIO()
+  if view and view.mini then return mini(view, actions, io) end
   s = math.min(io.uiScale or 1, (io.width-12)/810, (io.height-12)/570)
   local w, h = math.min(940*s, io.width-12), math.min(620*s, io.height-12)
   I.SetNextWindowSize(w, h, ImGuiCond.FirstUseEver)

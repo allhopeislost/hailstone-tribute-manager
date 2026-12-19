@@ -3,7 +3,7 @@
 local settings = require('lib.settings')
 
 local function start(root)
-  local host = { character = 'First', chat = {}, saved = {}, active = false }
+  local host = { character = 'First', chat = {}, saved = {}, active = false, toggles = 0 }
   local me = setmetatable({
     Name = function() return host.character end,
     CurrentFavor = function() return 123 end,
@@ -21,6 +21,7 @@ local function start(root)
     delay = coroutine.yield,
     cmd = function(line)
       assert(line == '/notify TributeBenefitWnd TBWP_ActivateButton leftmouseup')
+      host.toggles = host.toggles + 1
       host.active = not host.active
     end,
     bind = function(name, fn) if name == '/tribman' then host.command = fn end end,
@@ -73,6 +74,45 @@ return function(case, check, eq, root)
     local file = host.step().file
     eq(host.step(), nil, 'Done closes the window')
     eq(host.saved[file].showWindow, false, 'close persists')
+  end)
+
+  case('Mini follows zone edits and expands without touching tribute', function()
+    local host = start(root)
+    host.command()
+    host.command('zone', 'off', 'guildlobby')
+    local file = host.step({ kind = 'mini' }).file
+    local mini = host.step()
+    eq(mini.mini, true, 'header switches to Mini')
+    check(host.saved[file].showWindow and host.saved[file].mini, 'Mini stays visible in saved settings')
+    check(mini.zones == nil and mini.personal == nil and mini.guild == nil, 'no editor lists')
+    eq(mini.mode, 'manual', 'default mode')
+    host.command('zone', 'auto')
+    eq(host.step({ kind = 'expand' }).mode, 'auto', 'Mini follows the active rule')
+    local full = host.step()
+    eq(full.mini, false, 'expanded')
+    eq(full.file, file, 'same character')
+    eq(#full.zones, 2, 'editor list restored')
+    eq(host.saved[file].mini, false, 'expansion saved')
+    eq(host.saved[file].zones.poknowledge, 'auto', 'current rule intact')
+    eq(host.saved[file].zones.guildlobby, 'off', 'other rule intact')
+    eq(host.toggles, 0, 'switching views sends no tribute commands')
+  end)
+
+  case('Mini is per character and /tribman brings back the editor', function()
+    local host = start(root)
+    host.command()
+    host.step({ kind = 'mini' })
+    host.step()
+    host.saved['config/' .. settings.file_name('Test', 'Second')] = { showWindow = true }
+    host.character = 'Second'
+    eq(host.step().mini, false, 'old settings open the full manager')
+    host.character = 'First'
+    eq(host.step().mini, true, 'first character resumes Mini')
+    host.command()
+    eq(host.step({ kind = 'mini' }).mini, false, 'bare command expands Mini')
+    eq(host.step().mini, true, 'back in Mini')
+    host.command('ui')
+    eq(host.step(), nil, 'ui hides Mini')
   end)
 
   case('chat and queued window edits share per-character rules', function()

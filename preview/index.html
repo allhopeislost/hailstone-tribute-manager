@@ -51,8 +51,9 @@ option { color: var(--text); background: var(--control) }
 .stage { width: min(940px, 100%); min-width: 0 }
 header { padding: 0 10px 0 16px; border-bottom: 1px solid var(--line); background: var(--title) }
 header > svg { width: 21px; height: 21px; color: var(--sky) }
-#native { color: var(--text); font-size: 13px }
+#native,#mini-button { color: var(--text); font-size: 13px }
 #native svg { color: var(--muted) }
+#mini-button svg { color: var(--sky) }
 main { display: grid; grid-template-columns: minmax(0,1fr) min(32%,300px); min-height: 0 }
 .left { display: flex; flex-direction: column; padding: 0 16px 14px; min-width: 0; min-height: 0 }
 nav { height: 49px; flex: none; border-bottom: 1px solid var(--line) }
@@ -99,15 +100,16 @@ tbody .here td { background: var(--selected); position: sticky; top: 34px; z-ind
 aside { padding: 0 18px; background: var(--side); border-left: 1px solid var(--line); font-variant-numeric: tabular-nums }
 aside section { padding: 18px 0 }
 aside section + section { border-top: 1px solid var(--line) }
-#active { color: var(--mint); margin-left: auto; gap: 6px }
-#active::before { content: ""; background: currentColor; width: 7px; height: 7px; border-radius: 50% }
-#active.off { color: var(--coral) }
+#active { margin-left: auto }
+.state { color: var(--mint); gap: 6px }
+.state::before { content: ""; background: currentColor; width: 7px; height: 7px; border-radius: 50% }
+.state.off { color: var(--coral) }
 dl { display: grid; grid-template-columns: 1fr auto; row-gap: 8px; margin: 15px 0 7px }
 dt,aside p,#benefits p { color: var(--muted) }
 dd { text-align: right }
 .gold { color: var(--gold) }
 .meter { background: #0f1720; border-radius: 3px; height: 5px; overflow: hidden }
-#fill { background: var(--mint); width: 64.33%; height: 100% }
+#fill,#mini-fill { background: var(--mint); width: 64.33%; height: 100% }
 #off { width: 100%; border-color: #64434a; color: var(--coral); background: #36272f; margin-top: 15px }
 #off:hover:enabled { background: #493038 }
 .place { gap: 6px; margin: 10px 0; font-size: 16px }
@@ -129,6 +131,41 @@ footer > svg { color: var(--mint) }
 .preview button { font-size: 12px; padding: 0 5px; height: 26px }
 #closed { text-align: center; color: var(--muted); padding: 22px }
 #closed button { margin-top: 16px }
+
+/* Only the grip and expand button can intercept a click. */
+#mini {
+  position: fixed; z-index: 3; left: 16px; top: 16px; width: 258px; height: 54px;
+  display: grid; grid-template-columns: 1fr 28px; pointer-events: none; user-select: none;
+}
+#readout {
+  position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center;
+  padding: 4px 10px 7px; border: 1px solid #495b71bb; border-radius: 6px 0 0 6px;
+  background: #161c25db; font-variant-numeric: tabular-nums; overflow: hidden; transition: opacity .15s;
+}
+#readout.fade { opacity: .2; transition: none }
+#readout .bar { gap: 6px }
+#readout svg { color: var(--sky) }
+#mini-state { font-size: 13px; margin-left: 4px }
+#mini-time,#mini-mode { text-align: right }
+#mini-zone,#mini-mode { color: #c5d1e0; font-size: 13px }
+#readout .meter { position: absolute; inset: auto 0 0; height: 3px; border-radius: 0 }
+.rail { pointer-events: auto; border-radius: 0 6px 6px 0; background: #202a37bf; box-shadow: inset -1px 0 #495b7188 }
+.rail button { width: 28px; height: 27px; padding: 0; display: flex }
+#grip { cursor: grab; touch-action: none }
+#grip:active { cursor: grabbing }
+#expand { color: var(--sky) }
+.stage.compact { position: absolute; left: 16px; top: 105px; width: min(328px, 100% - 32px) }
+#inventory { font-size: 13px }
+#inventory p { margin-top: 9px; color: var(--muted); text-wrap: pretty }
+#items { display: flex; gap: 6px; margin: 8px 0 12px }
+#items button {
+  width: 50px; height: 50px; padding: 0; border-color: #495b71; border-radius: 6px;
+  background: radial-gradient(ellipse at 50% 30%, #2a394c, #0c131d); box-shadow: inset 0 0 0 2px #111822;
+}
+#items button:is(:hover,[aria-pressed=true]) { border-color: var(--sky); box-shadow: inset 0 0 10px #6fb9f640 }
+#items svg { width: 37px; height: 37px; stroke: none; filter: drop-shadow(0 2px 2px #0008) }
+#selection { color: var(--sky) }
+.compact .preview { border-top: 1px solid var(--line); margin-top: 14px; padding-inline: 0; font-size: 12px }
 @media(max-width:850px) {
   body { padding: 8px }
   main { grid-template-columns: minmax(0,1fr) 248px }
@@ -144,6 +181,8 @@ footer > svg { color: var(--mint) }
   aside { border-left: 0; border-top: 1px solid var(--line); padding-inline: 15px }
   aside section { padding: 14px 0 }
   h1 { font-size: 16px }
+  header.bar { gap: 4px; padding-inline: 10px 6px }
+  #mini-button { padding-inline: 5px; gap: 3px }
   #native span,.tab svg { display: none }
   #native { padding: 0 5px }
   nav.bar { gap: 3px }
@@ -162,6 +201,8 @@ footer > svg { color: var(--mint) }
   #feedback { flex: 1; min-width: calc(100% - 26px) }
 }
 @media(max-width:365px) {
+  .search svg { display: none }
+  .search input { padding-left: 8px }
   .zone { font-size: 13px; white-space: normal }
   .zone span { white-space: normal; overflow-wrap: anywhere }
   .zone em { display: none }
@@ -187,6 +228,9 @@ footer > svg { color: var(--mint) }
     <header class="bar">
       <svg aria-hidden="true"><use href="#cup"/></svg>
       <h1>Tribute Manager</h1>
+      <button class="quiet" id="mini-button" title="Show the compact tribute display">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 15h10"/></svg>Mini
+      </button>
       <button class="quiet" id="native" aria-label="Tribute window" title="Preview the selected benefits">
         <svg aria-hidden="true"><use href="#external"/></svg><span>Tribute window</span>
       </button>
@@ -235,7 +279,7 @@ footer > svg { color: var(--mint) }
       </div>
       <aside aria-label="Personal tribute settings">
         <section>
-          <div class="bar"><h2>Personal tribute</h2><span class="bar" id="active">On</span></div>
+          <div class="bar"><h2>Personal tribute</h2><span class="bar state" id="active">On</span></div>
           <dl>
             <dt>Favour</dt><dd class="gold">128,450</dd>
             <dt>Cost per period</dt><dd>175</dd>
@@ -263,6 +307,52 @@ footer > svg { color: var(--mint) }
       <button id="reload"><svg><use href="#refresh"/></svg>Reload file</button>
       <button id="done" class="action">Done</button>
     </footer>
+  </section>
+  <section id="mini" aria-label="Mini tribute display" hidden>
+    <div id="readout">
+      <div class="bar"><svg aria-hidden="true"><use href="#cup"/></svg>Tribute <span class="bar state" id="mini-state"></span></div>
+      <span id="mini-time"></span>
+      <span id="mini-zone">Old Sebilis</span><span id="mini-mode"></span>
+      <div class="meter"><div id="mini-fill"></div></div>
+    </div>
+    <div class="rail">
+      <button class="quiet" id="grip" aria-label="Move Mini" title="Drag or use the arrow keys to move Mini">
+        <svg viewBox="0 0 16 16" stroke-width="2.6"><path d="M3 5h0m5 0h0m5 0h0M3 10h0m5 0h0m5 0h0"/></svg>
+      </button>
+      <button class="quiet" id="expand" aria-label="Expand Tribute Manager" title="Expand Tribute Manager">
+        <svg viewBox="0 0 24 24"><path d="M14 4h6v6m0-6-6 6M4 14v6h6m-6 0 6-6"/></svg>
+      </button>
+    </div>
+  </section>
+  <section id="inventory" aria-label="Sample inventory" hidden>
+    Sample inventory <span id="selection" role="status"></span>
+    <div id="items">
+      <button aria-label="Healing potion" title="Healing potion">
+        <svg viewBox="0 0 40 40"><path fill="#c89768" d="M14 3h12l-1 6H15z"/>
+          <path fill="#b8c9d7" d="M13 8h14v3h-2v4a12 12 0 1 1-10 0v-4h-2z"/>
+          <path fill="#702036" d="M17 11h6v6l6 5v8l-5 5h-8l-5-5v-8l6-5z"/>
+          <path fill="#f35a60" d="M11 23q4-3 9-1t9 0v6l-5 4-8-2-5-3z"/>
+          <path fill="#ffe1d8" d="M13 23l5-4-2 7-3 1z"/></svg>
+      </button>
+      <button aria-label="Frost crystal" title="Frost crystal">
+        <svg viewBox="0 0 40 40"><path fill="#4184b8" d="M5 25 20 3l10 3 5 10-18 21z"/>
+          <path fill="#87ebff" d="M5 25 20 3l10 3-10 6-8 17z"/>
+          <path fill="#dafbff" d="M20 12 30 6l5 10-9 2z"/>
+          <path fill="#3772ac" d="M17 37 35 16l-9 2z"/>
+          <path fill="#51c6e8" d="M12 29l8-17 6 6-9 19z"/></svg>
+      </button>
+      <button aria-label="Brass key" title="Brass key">
+        <svg viewBox="0 0 40 40" stroke-linecap="square">
+          <g style="stroke:#af6b32" stroke-width="5"><circle cx="27" cy="13" r="8"/><path d="M21 19 6 34m4-4 4 4m1-9 3 3"/></g>
+          <g style="stroke:#ffe299" stroke-width="2.5"><circle cx="26" cy="12" r="8"/><path d="M20 18 5 33m4-4 4 4m1-9 3 3"/></g></svg>
+      </button>
+      <button aria-label="Violet plume" title="Violet plume">
+        <svg viewBox="0 0 40 40"><path fill="#805bac" d="M8 32Q6 9 35 3l-4 15-7 3 5 1-5 6-9 3z"/>
+          <path fill="#cba4f1" d="M8 30Q6 9 35 3L21 15l-2 8-3-3z"/>
+          <path fill="#e3cefd" d="M3 36 32 7 6 37z"/></svg>
+      </button>
+    </div>
+    <p>Drag Mini by the six dots over a slot. Click through the display to select the item underneath.</p>
   </section>
   <div id="closed" hidden>
     <p>Tribute Manager closed</p>
@@ -341,6 +431,13 @@ function updateStatus() {
   el('fill').hidden = active === false
   el('off').disabled = !active
   el('paused').hidden = !held
+  el('mini-state').textContent = el('active').textContent
+  el('mini-state').classList.toggle('off', !active)
+  el('mini-time').textContent = active ? el('time').textContent : held ? 'Paused' : ''
+  el('mini-time').classList.toggle('gold', !active && held)
+  el('mini-mode').textContent = modes[mode][0]
+  el('mini-mode').style.color = 'var(--' + modes[mode][1] + ')'
+  el('mini-fill').hidden = !active
 }
 function feedback(message) {
   clearTimeout(timer)
@@ -440,6 +537,61 @@ function show(open) {
   el('closed').hidden = open
   if (!open) el('open').focus()
 }
+
+const mini = el('mini'), grip = el('grip'), readout = el('readout')
+let drag
+function move(x, y) {
+  mini.style.left = Math.max(0, Math.min(x, innerWidth - mini.offsetWidth)) + 'px'
+  mini.style.top = Math.max(0, Math.min(y, innerHeight - mini.offsetHeight)) + 'px'
+}
+function compact(on) {
+  mini.hidden = el('inventory').hidden = !on
+  el('manager').hidden = on
+  el('closed').hidden = true
+  mini.parentElement.classList.toggle('compact', on)
+  readout.classList.remove('fade')
+  if (on) move(mini.offsetLeft, mini.offsetTop)
+}
+el('mini-button').onclick = () => compact(true)
+el('expand').onclick = () => compact(false)
+window.addEventListener('hashchange', () => compact(location.hash === '#mini'))
+window.addEventListener('resize', () => { if (!mini.hidden) move(mini.offsetLeft, mini.offsetTop) })
+grip.onpointerdown = e => {
+  if (!e.isPrimary || e.button !== 0) return
+  drag = { x: e.clientX - mini.offsetLeft, y: e.clientY - mini.offsetTop }
+  grip.setPointerCapture(e.pointerId)
+}
+grip.onpointermove = e => {
+  if (drag && grip.hasPointerCapture(e.pointerId)) move(e.clientX - drag.x, e.clientY - drag.y)
+}
+grip.onlostpointercapture = () => { drag = null }
+grip.onkeydown = e => {
+  const step = { ArrowLeft: [-1,0], ArrowRight: [1,0], ArrowUp: [0,-1], ArrowDown: [0,1] }[e.key]
+  if (!step) return
+  e.preventDefault()
+  move(mini.offsetLeft + step[0]*8, mini.offsetTop + step[1]*8)
+}
+
+// A click-through element never receives hover events. Track the pointer on the page.
+function fade(e) {
+  if (mini.hidden || drag) return
+  const r = readout.getBoundingClientRect()
+  readout.classList.toggle('fade', e.clientX >= r.left && e.clientX < r.right &&
+    e.clientY >= r.top && e.clientY < r.bottom)
+}
+document.addEventListener('pointermove', fade)
+document.addEventListener('pointerdown', fade)
+document.addEventListener('pointerout', e => { if (!e.relatedTarget) readout.classList.remove('fade') })
+const slots = document.querySelectorAll('#items button')
+for (const slot of slots) {
+  slot.onclick = () => {
+    for (const item of slots) item.setAttribute('aria-pressed', String(item === slot))
+    el('selection').textContent = ' · ' + slot.title + ' selected'
+  }
+  // Touch browsers can suppress the first click after a fast drag.
+  slot.onpointerup = e => { if (e.pointerType === 'touch') slot.click() }
+}
+
 function reset() {
   rules = new Map(samples.map(([key, , mode]) => [key,mode]))
   fallback = 'auto'
@@ -448,6 +600,12 @@ function reset() {
   active = true
   held = false
   show(true)
+  if (!mini.hidden) {
+    compact(true)
+    move(16,16)
+    for (const item of slots) item.removeAttribute('aria-pressed')
+    el('selection').textContent = ''
+  }
   clearFilters()
   page(false)
   updateStatus()
@@ -497,12 +655,14 @@ el('close').onclick = el('done').onclick = () => show(false)
 el('open').onclick = () => { clearFilters(); direction = 1; page(false); refresh(); show(true) }
 el('reset').onclick = reset
 document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !mini.hidden) return compact(false)
   if (e.key !== 'Escape' || el('manager').hidden) return
   if (!editor.hidden) edit(false)
   else if (search.value || filter.value) { clearFilters(); refresh() }
   else show(false)
 })
 reset()
+if (location.hash === '#mini') compact(true)
 </script>
 </body>
 </html>

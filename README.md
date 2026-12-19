@@ -16,6 +16,19 @@ Changes there last until you refresh the page or choose **Reset sample**.
 To start the script on login, open **Lua Scripts** in the EQ menu and turn on **Autorun** for
 tributemanager. Each character keeps their own rules and last window visibility.
 
+## Mini display
+
+Click **Mini** in the title bar to keep tribute status, the current zone and its effective mode on screen.
+While tribute is active, the timer and bar show the paid time remaining. A missing timer reads **–:––**.
+Switching views leaves tribute and your rules unchanged. The script remembers the view for this character.
+
+The readout fades under your pointer and lets clicks reach items behind it. Only the narrow strip on the
+right takes clicks. Drag the six dots to move Mini. Click the diagonal arrow to expand with your filters
+intact, or type `/tribman` to see all rules again. Use `/tribman ui` to hide or show the current display.
+
+In the [Mini preview](preview/index.html#mini), drag the display over a sample inventory slot and select
+the item through the readout.
+
 ## Zone rules
 
 - Under **Current zone**, choose a mode to create or change a rule where you are. Choose **Use default**

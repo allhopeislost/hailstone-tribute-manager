@@ -165,11 +165,12 @@ end)
 
 -- A stand-in for MQ's ImGui: every call is a no-op unless the test gives it an answer.
 local function fake_imgui(answers)
-  ImGuiCond = { FirstUseEver = 4 }
-  ImGuiCol, ImGuiStyleVar = {}, {}
-  ImGuiWindowFlags = { NoTitleBar = 1, NoScrollbar = 2, NoScrollWithMouse = 4 }
+  ImGuiCond = { FirstUseEver = 4, Always = 1 }
+  ImGuiCol, ImGuiStyleVar = {}, { Alpha = 1 }
+  ImGuiWindowFlags = { NoTitleBar = 1, NoScrollbar = 2, NoScrollWithMouse = 4,
+    NoResize = 8, NoFocusOnAppearing = 16, NoMove = 32, NoSavedSettings = 64, NoInputs = 128 }
   answers.GetIO = { width = 1280, height = 720, uiScale = 1 }
-  answers.GetWindowPos = function() return 0, 0 end
+  answers.GetWindowPos = answers.GetWindowPos or function() return 0, 0 end
   answers.GetWindowSize = function() return 940, 620 end
   answers.GetScrollY = answers.GetScrollY or 0
   answers.BeginChild = answers.BeginChild ~= false
@@ -400,6 +401,80 @@ case('long lists submit only visible rows and the pinned zone', function()
   local _, ids = frame(v, { scroll = 4000 })
   check(ids:find('poknowledge,zone101,', 1, true) == 1, 'scrolled position')
   check(not ids:find('zone111', 1, true), 'no offscreen controls')
+end)
+
+case('Mini leaves the status area click-through and keeps only the handle interactive', function()
+  window.reset()
+  local v = view()
+  local queued = frame(v, { button = 'Mini' })
+  eq(#queued, 1, 'one header action')
+  eq(queued[1].kind, 'mini', 'Mini requested')
+  v.mini, v.zones, v.personal, v.guild = true, nil, nil, nil
+  local function draw_mini(mouse, expand)
+    local current, labels, alpha, flags, actions = nil, {}, nil, {}, {}
+    local imgui, calls = fake_imgui({
+      Begin = function(name, _, mask) current = name; flags[name] = mask; return true end,
+      GetWindowPos = function() return current == '##tributemanager-grip' and 246 or 16, 16 end,
+      GetMousePos = function() return mouse, 30 end,
+      InvisibleButton = function(id)
+        eq(current, '##tributemanager-grip', 'only handle receives clicks')
+        return expand and id == '##expand'
+      end,
+    })
+    check(window.draw(imgui, v, actions), 'Mini stays open')
+    local styles, colors, windows = 0, 0, 0
+    for _, call in ipairs(calls) do
+      local name, args = call.name, call.args
+      if name == 'DrawText' then labels[args[7]] = true end
+      if name == 'PushStyleVar' and args[1] == ImGuiStyleVar.Alpha then alpha = args[2] end
+      if name == 'PushStyleVar' then styles = styles + 1 end
+      if name == 'PopStyleVar' then styles = styles - (args[1] or 1) end
+      if name == 'PushStyleColor' then colors = colors + 1 end
+      if name == 'PopStyleColor' then colors = colors - (args[1] or 1) end
+      if name == 'Begin' then windows = windows + 1 end
+      if name == 'End' then windows = windows - 1 end
+    end
+    eq(styles, 0, 'balanced styles')
+    eq(colors, 0, 'balanced colours')
+    eq(windows, 0, 'balanced windows')
+    eq(flags[window.NAME], nil, 'full window hidden')
+    check(flags['##tributemanager-status'] & ImGuiWindowFlags.NoInputs ~= 0, 'clicks pass through')
+    check(flags['##tributemanager-grip'] & ImGuiWindowFlags.NoInputs == 0, 'handle interactive')
+    return labels, alpha, actions
+  end
+  local labels, normal, actions = draw_mini(400)
+  check(labels.On and labels['0:30'] and labels['Named only'] and labels['Plane of Knowledge'], 'active snapshot')
+  eq(#actions, 0, 'no changes')
+  v.active, v.held, v.remaining = false, true, nil
+  local faded
+  labels, faded = draw_mini(100)
+  check(faded < normal and faded <= 0.25, 'fade over the readout')
+  check(labels.Off and labels.Paused and not labels['0:30'], 'hold replaces countdown')
+  v.active, v.held = nil, false
+  labels, normal, actions = draw_mini(260, true)
+  check(labels.Unknown, 'unknown status')
+  eq(#actions, 1, 'one action')
+  eq(actions[1].kind, 'expand', 'expand restores editor')
+end)
+
+case('Mini starts below the Gamepad health bars and respects a moved handle', function()
+  local moved, position
+  local imgui = fake_imgui({
+    FindWindowRect = function(name)
+      if name == 'HUD Player' then return 20, 18, 313, 100 end
+      if moved then return 550, 28, 28, 54 end
+    end,
+    SetNextWindowPos = function(_, y, cond)
+      if cond == ImGuiCond.FirstUseEver then position = y end
+    end,
+    GetMousePos = function() return 0, 0 end,
+    GetWindowPos = function() return 550, 28 end,
+  })
+  window.draw(imgui, view({ mini = true }), {})
+  check(position and position > 118, 'health bars clear')
+  moved, position = true, nil
+  window.draw(imgui, view({ mini = true }), {})
+  eq(position, nil, 'no new initial position')
 end)
 
 dofile(root .. '/tests/commands.lua')(case, check, eq, root)
