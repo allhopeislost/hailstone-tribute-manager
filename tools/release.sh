@@ -18,6 +18,7 @@ SUGGESTED_TLOS=Target,Window
 RELEASE_REPO=allhopeislost/hailstone-tribute-manager
 DESCRIPTION="Turns personal tribute on and off by zone and by fight."
 AUTHOR=allhopeislost
+TITLE="Tribute Manager" # the name players see; needs a client whose make_addon.py knows --title
 
 version=${1:?usage: tools/release.sh <version> [--publish]}
 version=${version#v}
@@ -41,7 +42,7 @@ fi
 rm -rf "$out"
 python3 "$client/tools/make_addon.py" --name "$NAME" --kind script --version "$version" --caps "$CAPS" \
     --required-tlos "$REQUIRED_TLOS" --suggested-tlos "$SUGGESTED_TLOS" \
-    --dir "$here/tributemanager" --author "$AUTHOR" --description "$DESCRIPTION" \
+    --dir "$here/tributemanager" --title "$TITLE" --author "$AUTHOR" --description "$DESCRIPTION" \
     --notes "https://github.com/$RELEASE_REPO/releases/tag/$tag" --out "$out"
 "$sign" sign "$key" "$out/hailstone-addon.txt"
 "$sign" verify "$("$sign" public "$key")" "$out/hailstone-addon.txt"

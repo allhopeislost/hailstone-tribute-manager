@@ -1,8 +1,9 @@
 hailstone-addon 1
 name tributemanager
 kind script
-version 0.2.0
+version 0.2.1
 author allhopeislost
+title Tribute Manager
 description Turns personal tribute on and off by zone and by fight.
 caps read,commands,actions,ui
 required_tlos EverQuest,Me,Zone
